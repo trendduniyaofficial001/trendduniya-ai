@@ -101,10 +101,75 @@ def get_trending_topics():
 # ==========================================
 
 def ask_gemini(prompt):
+    import time
+
     api_key = os.getenv("GEMINI_API_KEY")
 
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY GitHub Secret nahi mila.")
+
+    models = [
+        GEMINI_MODEL,
+        "gemini-3.5-flash-lite"
+    ]
+
+    last_error = ""
+
+    for model in dict.fromkeys(models):
+        url = (
+            "https://generativelanguage.googleapis.com/v1beta/"
+            f"models/{model}:generateContent"
+        )
+
+        payload = {
+            "contents": [{
+                "parts": [{"text": prompt}]
+            }],
+            "generationConfig": {
+                "temperature": 0.7,
+                "responseMimeType": "application/json",
+                "maxOutputTokens": 12000
+            }
+        }
+
+        for attempt in range(3):
+            try:
+                print(f"Gemini model: {model}, attempt: {attempt + 1}")
+
+                response = requests.post(
+                    url,
+                    headers={
+                        "x-goog-api-key": api_key,
+                        "Content-Type": "application/json"
+                    },
+                    json=payload,
+                    timeout=180
+                )
+
+                if response.ok:
+                    data = response.json()
+                    result = data["candidates"][0]["content"]["parts"][0]["text"]
+                    return json.loads(result)
+
+                last_error = (
+                    f"Model {model}: HTTP {response.status_code}: "
+                    + response.text[:1000]
+                )
+
+                if response.status_code not in (429, 500, 502, 503, 504):
+                    break
+
+            except Exception as error:
+                last_error = str(error)
+
+            if attempt < 2:
+                wait = 15 * (attempt + 1)
+                print(f"Retrying after {wait} seconds...")
+                time.sleep(wait)
+
+        print(f"Trying next model: {model}")
+
+    raise RuntimeError("All Gemini attempts failed: " + last_error)
 
     url = (
         "https://generativelanguage.googleapis.com/v1beta/"
