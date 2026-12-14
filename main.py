@@ -264,6 +264,56 @@ def find_wikimedia_image(search_term, output_path):
     return None
 
 
+
+def find_commons_media(search_term, media_kind, output_path):
+    """Find a freely licensed video or audio asset on Wikimedia Commons."""
+    query_type = "video" if media_kind == "video" else "audio"
+    headers = {"User-Agent": "TrendDuniyaBot/1.2 (automated educational news video)"}
+    api = "https://commons.wikimedia.org/w/api.php"
+    terms = [clean_text(search_term), clean_text(re.sub(r"\b(news|event|footage|clip|sound|effect)\b", "", search_term, flags=re.I))]
+    for term in dict.fromkeys(t for t in terms if t):
+        try:
+            params = {"action":"query", "format":"json", "generator":"search",
+                      "gsrsearch":f"{term} filetype:{query_type}", "gsrnamespace":6,
+                      "gsrlimit":10, "prop":"imageinfo", "iiprop":"url|extmetadata"}
+            data=requests.get(api, params=params, headers=headers, timeout=25)
+            data.raise_for_status()
+            pages=list(data.json().get("query",{}).get("pages",{}).values())
+            random.shuffle(pages)
+            for page in pages:
+                info=(page.get("imageinfo") or [{}])[0]
+                url=info.get("url")
+                if not url: continue
+                r=requests.get(url, headers=headers, timeout=60, stream=True)
+                r.raise_for_status()
+                with open(output_path,"wb") as f:
+                    for chunk in r.iter_content(1024*256):
+                        if chunk: f.write(chunk)
+                if Path(output_path).stat().st_size < 30000:
+                    Path(output_path).unlink(missing_ok=True); continue
+                ext=clean_text(info.get("mime", ""))
+                print(f"{media_kind.upper()} ASSET: {term} | {page.get('title','')} | {url}")
+                return str(output_path)
+        except Exception as exc:
+            print(f"Commons {media_kind} search warning [{term}]: {exc}")
+    return None
+
+
+def scene_sound_query(scene):
+    text=(scene.get("visual_search","")+" "+scene.get("caption","")).lower()
+    rules=[
+        (("rain","बारिश","storm","monsoon"),"rain falling sound"),
+        (("thunder","lightning","बिजली"),"thunderstorm thunder sound"),
+        (("fire","आग","burning"),"fire crackling sound"),
+        (("waterfall","झरना","river","flood","पानी"),"waterfall flowing water sound"),
+        (("earthquake","भूकंप"),"earthquake rumbling sound effect"),
+        (("space","earth","sun","planet","सूर्य","पृथ्वी"),"space ambient sound"),
+        (("wind","हवा"),"strong wind blowing sound"),
+    ]
+    for words, query in rules:
+        if any(word in text for word in words): return query
+    return "news ambience sound effect"
+
 def make_background(path, size, seed_text):
     """Use the downloaded photograph as the actual scene, not a blurred backdrop."""
     width, height = size
@@ -364,25 +414,27 @@ def render_video(script, kind, topic_title):
     clip_paths = []
 
     for index, scene in enumerate(scenes, start=1):
-        image_path = OUT / f"{tag}_scene_{index:02d}.jpg"
-        create_scene_image(scene, script["title"], index, len(scenes), image_path, size)
         clip_path = OUT / f"{tag}_scene_{index:02d}.mp4"
-        frames = max(25, int(segment_seconds * fps))
-        # Slow pan/zoom plus fade-in/fade-out on each photograph scene.
-        zoom = "min(zoom+0.0009,1.13)" if index % 2 else "max(zoom-0.0005,1.0)"
-        vf = (
-            f"zoompan=z='{zoom}':d={frames}:"
-            f"x='iw/2-(iw/zoom/2)+on*0.12':y='ih/2-(ih/zoom/2)':"
-            f"s={size[0]}x{size[1]}:fps={fps},"
-            f"fade=t=in:st=0:d=0.30,fade=t=out:st={max(0.0, segment_seconds-0.30):.3f}:d=0.30,"
-            "format=yuv420p"
-        )
-        run_cmd([
-            "ffmpeg", "-y", "-loop", "1", "-i", str(image_path),
-            "-vf", vf, "-t", f"{segment_seconds:.3f}", "-an",
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
-            "-pix_fmt", "yuv420p", "-r", str(fps), str(clip_path)
-        ])
+        # First try a real moving clip matching this scene; use a photo only if Commons has no clip.
+        video_path = ASSETS / f"{tag}_visual_{index:02d}.webm"
+        found_video = find_commons_media(scene.get("visual_search", "news footage"), "video", video_path)
+        if found_video:
+            vf = (f"scale={size[0]}:{size[1]}:force_original_aspect_ratio=increase,"
+                  f"crop={size[0]}:{size[1]},fps={fps},setsar=1,"
+                  f"fade=t=in:st=0:d=0.25,format=yuv420p")
+            run_cmd(["ffmpeg","-y","-stream_loop","-1","-i",found_video,"-t",f"{segment_seconds:.3f}",
+                     "-vf",vf,"-an","-c:v","libx264","-preset","veryfast","-crf","24",
+                     "-pix_fmt","yuv420p","-r",str(fps),str(clip_path)])
+        else:
+            image_path = OUT / f"{tag}_scene_{index:02d}.jpg"
+            create_scene_image(scene, script["title"], index, len(scenes), image_path, size)
+            frames = max(25, int(segment_seconds * fps))
+            zoom = "min(zoom+0.00045,1.08)" if index % 2 else "max(zoom-0.00025,1.0)"
+            vf = (f"zoompan=z='{zoom}':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+                  f"s={size[0]}x{size[1]}:fps={fps},fade=t=in:st=0:d=0.25,format=yuv420p")
+            run_cmd(["ffmpeg","-y","-loop","1","-i",str(image_path),"-vf",vf,"-t",f"{segment_seconds:.3f}",
+                     "-an","-c:v","libx264","-preset","veryfast","-crf","23","-pix_fmt","yuv420p",
+                     "-r",str(fps),str(clip_path)])
         clip_paths.append(clip_path)
 
     # Join scenes with visible cross-fade transitions instead of a plain hard cut.
@@ -406,6 +458,31 @@ def render_video(script, kind, topic_title):
 
     final_path = OUT / f"TrendDuniya_{tag}.mp4"
 
+    # Add a quiet, topic-matched ambience/effect track beneath the Hindi narration.
+    # If a free sound effect cannot be found, narration still renders normally.
+    sound_paths=[]
+    for index, scene in enumerate(scenes, start=1):
+        sound_path=ASSETS / f"{tag}_sound_{index:02d}.ogg"
+        if find_commons_media(scene_sound_query(scene), "audio", sound_path):
+            sound_paths.append(sound_path)
+        else:
+            sound_paths.append(None)
+    valid_sounds=[x for x in sound_paths if x]
+    mix_audio=audio_path
+    if valid_sounds:
+        # Loop the available ambient effect under the narration; keep it quiet.
+        effects=OUT / f"{tag}_effects.m4a"
+        effect_inputs=[]
+        for item in valid_sounds: effect_inputs += ["-i",str(item)]
+        labels="".join(f"[{i}:a]" for i in range(len(valid_sounds)))
+        filter_audio=f"{labels}concat=n={len(valid_sounds)}:v=0:a=1,volume=0.16[fx]"
+        run_cmd(["ffmpeg","-y",*effect_inputs,"-filter_complex",filter_audio,"-t",f"{total_audio:.3f}",
+                 "-c:a","aac",str(effects)])
+        mix_audio=OUT / f"{tag}_mixed_audio.m4a"
+        run_cmd(["ffmpeg","-y","-i",str(audio_path),"-i",str(effects),"-filter_complex",
+                 "[0:a]volume=1.0[voice];[1:a]volume=0.22[fx];[voice][fx]amix=inputs=2:duration=first:dropout_transition=2[a]",
+                 "-map","[a]","-c:a","aac","-b:a","160k",str(mix_audio)])
+
     if LOGO_PATH.exists():
         # Add the supplied TrendDuniya emblem as a persistent corner watermark.
         # The logo is kept small and semi-transparent so it does not dominate the news visuals.
@@ -418,7 +495,7 @@ def render_video(script, kind, topic_title):
         )
         run_cmd([
             "ffmpeg", "-y", "-i", str(silent_path), "-loop", "1", "-i", str(LOGO_PATH),
-            "-i", str(audio_path), "-filter_complex", filter_graph,
+            "-i", str(mix_audio), "-filter_complex", filter_graph,
             "-map", "[v]", "-map", "2:a:0", "-c:v", "libx264", "-preset", "veryfast",
             "-crf", "22", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
             "-shortest", "-movflags", "+faststart", str(final_path)
