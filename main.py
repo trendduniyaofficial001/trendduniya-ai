@@ -33,6 +33,7 @@ LONG_PRIVACY = os.getenv("LONG_PRIVACY", "public")
 BASE = Path(__file__).resolve().parent
 OUT = BASE / "output"
 ASSETS = OUT / "assets"
+LOGO_PATH = BASE / "TrendDuniya_logo.png"
 OUT.mkdir(exist_ok=True)
 ASSETS.mkdir(exist_ok=True)
 
@@ -220,102 +221,122 @@ def wrap_text(draw, text, font, max_width):
 
 
 def find_wikimedia_image(search_term, output_path):
-    """Fetch a freely licensed Wikimedia Commons thumbnail when available."""
-    if not search_term:
-        return None
-    try:
-        api = "https://commons.wikimedia.org/w/api.php"
-        params = {
-            "action": "query", "format": "json", "generator": "search",
-            "gsrsearch": search_term + " filetype:bitmap", "gsrnamespace": 6,
-            "gsrlimit": 6, "prop": "imageinfo", "iiprop": "url|extmetadata",
-            "iiurlwidth": 1400,
-        }
-        data = requests.get(api, params=params, headers={"User-Agent": "TrendDuniyaBot/1.0"}, timeout=25).json()
-        pages = list(data.get("query", {}).get("pages", {}).values())
-        random.shuffle(pages)
-        for page in pages:
-            info = (page.get("imageinfo") or [{}])[0]
-            url = info.get("thumburl") or info.get("url")
-            if not url:
-                continue
-            image_response = requests.get(url, headers={"User-Agent": "TrendDuniyaBot/1.0"}, timeout=30)
-            image_response.raise_for_status()
-            Path(output_path).write_bytes(image_response.content)
-            return output_path
-    except Exception as exc:
-        print("Visual download warning:", exc)
+    """Download a real, freely licensed photo from Wikimedia Commons."""
+    terms = []
+    for term in (search_term, re.sub(r"\b(photo|image|picture|background|illustration|graphic)\b", "", search_term, flags=re.I).strip(), "news event photography"):
+        term = clean_text(term)
+        if term and term.lower() not in [x.lower() for x in terms]:
+            terms.append(term)
+
+    headers = {"User-Agent": "TrendDuniyaBot/1.1 (automated video visual search)"}
+    api = "https://commons.wikimedia.org/w/api.php"
+    for term in terms:
+        try:
+            params = {
+                "action": "query", "format": "json", "generator": "search",
+                "gsrsearch": term + " filetype:bitmap", "gsrnamespace": 6,
+                "gsrlimit": 12, "prop": "imageinfo", "iiprop": "url|extmetadata",
+                "iiurlwidth": 1600,
+            }
+            response = requests.get(api, params=params, headers=headers, timeout=30)
+            response.raise_for_status()
+            pages = list(response.json().get("query", {}).get("pages", {}).values())
+            random.shuffle(pages)
+            for page in pages:
+                info = (page.get("imageinfo") or [{}])[0]
+                url = info.get("thumburl") or info.get("url")
+                if not url:
+                    continue
+                image_response = requests.get(url, headers=headers, timeout=35)
+                image_response.raise_for_status()
+                content = image_response.content
+                if len(content) < 12000:
+                    continue
+                Path(output_path).write_bytes(content)
+                meta = info.get("extmetadata", {})
+                artist = clean_text(meta.get("Artist", {}).get("value", "Wikimedia Commons"))
+                license_name = clean_text(meta.get("LicenseShortName", {}).get("value", "license details on Wikimedia Commons"))
+                page_url = page.get("canonicalurl", "https://commons.wikimedia.org/")
+                print(f"PHOTO OK: {term} | {license_name} | {artist[:100]} | {page_url}")
+                return str(output_path)
+        except Exception as exc:
+            print(f"Photo search warning [{term}]: {exc}")
     return None
 
 
 def make_background(path, size, seed_text):
+    """Use the downloaded photograph as the actual scene, not a blurred backdrop."""
     width, height = size
-    image = None
-    if path and Path(path).exists():
-        try:
-            image = Image.open(path).convert("RGB")
-            ratio = max(width / image.width, height / image.height)
-            image = image.resize((int(image.width * ratio), int(image.height * ratio)), Image.Resampling.LANCZOS)
-            left = (image.width - width) // 2
-            top = (image.height - height) // 2
-            image = image.crop((left, top, left + width, top + height)).filter(ImageFilter.GaussianBlur(1.2))
-        except Exception:
-            image = None
-    if image is None:
-        image = Image.new("RGB", size, (16, 22, 38))
-        draw = ImageDraw.Draw(image)
-        for y in range(height):
-            shade = int(18 + 34 * y / max(1, height))
-            draw.line((0, y, width, y), fill=(shade, 18, 38 + int(20 * y / height)))
-        # Abstract newsroom light streaks.
-        for x in range(0, width, max(100, width // 7)):
-            draw.rectangle((x, 0, x + 3, height), fill=(35, 48, 70))
-    overlay = Image.new("RGBA", size, (0, 0, 0, 115))
-    image = Image.alpha_composite(image.convert("RGBA"), overlay)
+    if not path or not Path(path).exists():
+        raise RuntimeError("Real photo nahi mili. Text-only background banane ke bajay run roka gaya.")
+    try:
+        image = Image.open(path).convert("RGB")
+        ratio = max(width / image.width, height / image.height)
+        image = image.resize((int(image.width * ratio), int(image.height * ratio)), Image.Resampling.LANCZOS)
+        left = max(0, (image.width - width) // 2)
+        top = max(0, (image.height - height) // 2)
+        image = image.crop((left, top, left + width, top + height))
+    except Exception as exc:
+        raise RuntimeError(f"Downloaded photo open nahi hui: {exc}")
+
+    # Darken the photograph only enough to keep Hindi captions readable.
+    shade = Image.new("RGBA", size, (0, 0, 0, 72))
+    image = Image.alpha_composite(image.convert("RGBA"), shade)
     return image
 
 
 def create_scene_image(scene, title, index, total, output_path, size):
     width, height = size
-    search = scene.get("visual_search", "news background")
-    downloaded = find_wikimedia_image(search, ASSETS / f"visual_{index}_{width}.jpg")
+    search = scene.get("visual_search", "news event photography")
+    photo_path = ASSETS / f"visual_{index}_{width}.jpg"
+    downloaded = find_wikimedia_image(search, photo_path)
+    if not downloaded:
+        # Try the story title as a second search before failing; never silently make a text-only scene.
+        downloaded = find_wikimedia_image(title + " news photography", photo_path)
+    if not downloaded:
+        raise RuntimeError(f"Scene {index} ke liye real photo nahi mili: {search}")
+
     image = make_background(downloaded, size, search)
-    draw = ImageDraw.Draw(image)
+    draw = ImageDraw.Draw(image, "RGBA")
 
-    # Header strip and brand.
-    header_h = int(height * 0.105)
-    draw.rectangle((0, 0, width, header_h), fill=(135, 10, 22, 235))
-    brand_font = get_font(max(24, int(width * 0.045)))
-    draw.text((int(width * 0.055), int(header_h * 0.22)), CHANNEL_NAME.upper(), font=brand_font, fill=(255, 255, 255, 255))
+    # Brand strip.
+    header_h = int(height * 0.085)
+    draw.rectangle((0, 0, width, header_h), fill=(125, 8, 22, 220))
+    brand_font = get_font(max(22, int(width * 0.038)))
+    draw.text((int(width * 0.05), int(header_h * 0.22)), CHANNEL_NAME.upper(), font=brand_font, fill=(255, 255, 255, 255))
     counter = f"{index}/{total}"
-    counter_font = get_font(max(20, int(width * 0.032)))
+    counter_font = get_font(max(18, int(width * 0.028)))
     box = draw.textbbox((0, 0), counter, font=counter_font)
-    draw.text((width - (box[2] - box[0]) - int(width * 0.055), int(header_h * 0.27)), counter, font=counter_font, fill=(255, 230, 230, 255))
+    draw.text((width - (box[2] - box[0]) - int(width * 0.05), int(header_h * 0.27)), counter, font=counter_font, fill=(255, 240, 240, 255))
 
-    # Main title and scene caption.
-    title_font = get_font(max(30, int(width * (0.052 if height > width else 0.047))))
-    caption_font = get_font(max(34, int(width * (0.068 if height > width else 0.055))))
-    margin = int(width * 0.075)
-    title_lines = wrap_text(draw, title, title_font, width - 2 * margin)[:3]
-    caption_lines = wrap_text(draw, scene.get("caption", "खास अपडेट"), caption_font, width - 2 * margin)[:4]
-    title_y = int(height * 0.34)
+    # Small headline at the top so the photo remains the main visual.
+    title_font = get_font(max(25, int(width * (0.040 if height > width else 0.040))))
+    caption_font = get_font(max(34, int(width * (0.060 if height > width else 0.052))))
+    margin = int(width * 0.055)
+    title_lines = wrap_text(draw, title, title_font, width - 2 * margin)[:2]
+    title_y = header_h + int(height * 0.035)
+    title_panel_h = int(height * (0.15 if height > width else 0.22))
+    draw.rounded_rectangle((margin - 10, title_y - 10, width - margin + 10, title_y + title_panel_h), radius=22, fill=(0, 0, 0, 125))
     for line in title_lines:
-        draw.text((margin + 2, title_y + 3), line, font=title_font, fill=(0, 0, 0, 255), stroke_width=2)
-        draw.text((margin, title_y), line, font=title_font, fill=(255, 255, 255, 255))
-        title_y += int(title_font.size * 1.35)
-    caption_y = int(height * 0.59)
-    panel_top = caption_y - int(height * 0.035)
-    panel_bottom = min(height - int(height * 0.14), caption_y + len(caption_lines) * int(caption_font.size * 1.45) + int(height * 0.04))
-    draw.rounded_rectangle((margin - 12, panel_top, width - margin + 12, panel_bottom), radius=24, fill=(125, 8, 22, 225), outline=(255, 255, 255, 120), width=2)
-    y = caption_y
-    for line in caption_lines:
-        draw.text((margin, y), line, font=caption_font, fill=(255, 255, 255, 255))
-        y += int(caption_font.size * 1.45)
+        draw.text((margin, title_y), line, font=title_font, fill=(255, 255, 255, 255), stroke_width=1, stroke_fill=(0, 0, 0, 220))
+        title_y += int(title_font.size * 1.3)
 
-    footer_y = height - int(height * 0.085)
-    footer_font = get_font(max(18, int(width * 0.028)))
-    draw.text((margin, footer_y), "पूरी खबर के लिए जुड़े रहें | TrendDuniya", font=footer_font, fill=(245, 245, 245, 235))
-    image.convert("RGB").save(output_path, quality=92)
+    # Bold lower-third caption; photograph remains visible behind it.
+    caption_lines = wrap_text(draw, scene.get("caption", "खास अपडेट"), caption_font, width - 2 * margin)[:3]
+    line_h = int(caption_font.size * 1.35)
+    panel_h = len(caption_lines) * line_h + int(height * 0.055)
+    panel_top = height - int(height * 0.19) - panel_h
+    panel_top = max(int(height * 0.55), panel_top)
+    panel_bottom = min(height - int(height * 0.07), panel_top + panel_h)
+    draw.rounded_rectangle((margin - 12, panel_top, width - margin + 12, panel_bottom), radius=26, fill=(135, 8, 24, 225), outline=(255, 255, 255, 180), width=2)
+    y = panel_top + int(height * 0.025)
+    for line in caption_lines:
+        draw.text((margin, y), line, font=caption_font, fill=(255, 255, 255, 255), stroke_width=1, stroke_fill=(0, 0, 0, 180))
+        y += line_h
+
+    footer_font = get_font(max(17, int(width * 0.024)))
+    draw.text((margin, height - int(height * 0.055)), "पूरी खबर के लिए जुड़े रहें | TrendDuniya", font=footer_font, fill=(255, 255, 255, 245), stroke_width=1, stroke_fill=(0, 0, 0, 200))
+    image.convert("RGB").save(output_path, quality=94)
     return output_path
 
 
@@ -338,8 +359,8 @@ def render_video(script, kind, topic_title):
     asyncio.run(make_voice(script["narration"], audio_path))
     total_audio = audio_duration(audio_path)
     scenes = script["scenes"][:10]
-    segment_seconds = total_audio / len(scenes)
-    concat_file = OUT / f"{tag}_clips.txt"
+    transition = 0.45 if len(scenes) > 1 else 0.0
+    segment_seconds = (total_audio + transition * (len(scenes) - 1)) / len(scenes)
     clip_paths = []
 
     for index, scene in enumerate(scenes, start=1):
@@ -347,36 +368,77 @@ def render_video(script, kind, topic_title):
         create_scene_image(scene, script["title"], index, len(scenes), image_path, size)
         clip_path = OUT / f"{tag}_scene_{index:02d}.mp4"
         frames = max(25, int(segment_seconds * fps))
-        # Slow Ken Burns zoom creates motion on every scene.
+        # Slow pan/zoom plus fade-in/fade-out on each photograph scene.
+        zoom = "min(zoom+0.0009,1.13)" if index % 2 else "max(zoom-0.0005,1.0)"
         vf = (
-            f"zoompan=z='min(zoom+0.0007,1.10)':d={frames}:"
-            f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
-            f"s={size[0]}x{size[1]}:fps={fps},format=yuv420p"
+            f"zoompan=z='{zoom}':d={frames}:"
+            f"x='iw/2-(iw/zoom/2)+on*0.12':y='ih/2-(ih/zoom/2)':"
+            f"s={size[0]}x{size[1]}:fps={fps},"
+            f"fade=t=in:st=0:d=0.30,fade=t=out:st={max(0.0, segment_seconds-0.30):.3f}:d=0.30,"
+            "format=yuv420p"
         )
         run_cmd([
             "ffmpeg", "-y", "-loop", "1", "-i", str(image_path),
             "-vf", vf, "-t", f"{segment_seconds:.3f}", "-an",
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "25",
-            "-pix_fmt", "yuv420p", str(clip_path)
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+            "-pix_fmt", "yuv420p", "-r", str(fps), str(clip_path)
         ])
         clip_paths.append(clip_path)
 
-    concat_file.write_text("".join("file '" + str(p).replace("'", "'\\''") + "'\n" for p in clip_paths), encoding="utf-8")
-    silent_path = OUT / f"{tag}_silent.mp4"
-    run_cmd(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_file), "-c", "copy", str(silent_path)])
+    # Join scenes with visible cross-fade transitions instead of a plain hard cut.
+    if len(clip_paths) == 1:
+        silent_path = clip_paths[0]
+    else:
+        inputs = []
+        for clip in clip_paths:
+            inputs.extend(["-i", str(clip)])
+        filters = []
+        previous = "[0:v]"
+        for i in range(1, len(clip_paths)):
+            output_label = f"[xf{i}]"
+            offset = segment_seconds * i - transition * i
+            filters.append(f"{previous}[{i}:v]xfade=transition=fade:duration={transition}:offset={offset:.3f}{output_label}")
+            previous = output_label
+        silent_path = OUT / f"{tag}_silent.mp4"
+        run_cmd(["ffmpeg", "-y", *inputs, "-filter_complex", ";".join(filters),
+                 "-map", previous, "-an", "-c:v", "libx264", "-preset", "veryfast",
+                 "-crf", "23", "-pix_fmt", "yuv420p", "-r", str(fps), str(silent_path)])
 
     final_path = OUT / f"TrendDuniya_{tag}.mp4"
-    run_cmd([
-        "ffmpeg", "-y", "-i", str(silent_path), "-i", str(audio_path),
-        "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac",
-        "-b:a", "128k", "-shortest", "-movflags", "+faststart", str(final_path)
-    ])
+
+    if LOGO_PATH.exists():
+        # Add the supplied TrendDuniya emblem as a persistent corner watermark.
+        # The logo is kept small and semi-transparent so it does not dominate the news visuals.
+        logo_width = 112 if short else 104
+        logo_y = 118 if short else 92
+        filter_graph = (
+            f"[1:v]scale={logo_width}:{logo_width},format=rgba,"
+            "colorchannelmixer=aa=0.88[brand];"
+            f"[0:v][brand]overlay=x=W-w-30:y={logo_y}:format=auto[v]"
+        )
+        run_cmd([
+            "ffmpeg", "-y", "-i", str(silent_path), "-loop", "1", "-i", str(LOGO_PATH),
+            "-i", str(audio_path), "-filter_complex", filter_graph,
+            "-map", "[v]", "-map", "2:a:0", "-c:v", "libx264", "-preset", "veryfast",
+            "-crf", "22", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
+            "-shortest", "-movflags", "+faststart", str(final_path)
+        ])
+    else:
+        print("LOGO WARNING: TrendDuniya_logo.png repo ke root mein nahi mili; watermark skip hua.")
+        run_cmd([
+            "ffmpeg", "-y", "-i", str(silent_path), "-i", str(audio_path),
+            "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac",
+            "-b:a", "128k", "-shortest", "-movflags", "+faststart", str(final_path)
+        ])
     return final_path
 
 
 def make_thumbnail(script):
     size = (1280, 720)
-    image = make_background(None, size, "news")
+    thumb_photo = find_wikimedia_image(script["title"] + " news photography", ASSETS / "thumbnail_visual.jpg")
+    if not thumb_photo:
+        raise RuntimeError("Thumbnail ke liye real photo nahi mili.")
+    image = make_background(thumb_photo, size, "news")
     draw = ImageDraw.Draw(image)
     draw.rectangle((0, 0, 1280, 105), fill=(145, 5, 25, 240))
     draw.text((60, 25), "TREND DUNIYA", font=get_font(52), fill="white")
