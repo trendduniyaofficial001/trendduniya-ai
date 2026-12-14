@@ -567,6 +567,51 @@ def upload_video(youtube, video_file, title, description, tags, is_short=False):
     print("Uploaded:", title, "https://www.youtube.com/watch?v=" + video_id)
     return video_id
 
+# ------------------------- voice + audio helpers -------------------------
+
+async def make_voice(text, output_file):
+    """Generate the Hindi female presenter narration using free Edge TTS."""
+    narration = str(text or "").strip()
+    if not narration:
+        raise RuntimeError("Gemini narration empty hai; voice generate nahi ho sakti.")
+    output_file = Path(output_file)
+    output_file.parent.mkdir(parents=True, exist_ok=True)
+    communicate = edge_tts.Communicate(
+        text=narration,
+        voice=VOICE,
+        rate=VOICE_RATE,
+        pitch=VOICE_PITCH
+    )
+    await communicate.save(str(output_file))
+    if not output_file.exists() or output_file.stat().st_size < 1000:
+        raise RuntimeError("Edge TTS ne valid voice audio create nahi ki.")
+    print(f"Hindi female presenter voice created: {output_file}")
+
+def audio_duration(audio_file):
+    """Read audio duration through ffprobe; fail early if audio is invalid."""
+    result = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+         "-of", "default=noprint_wrappers=1:nokey=1", str(audio_file)],
+        check=True, capture_output=True, text=True
+    )
+    try:
+        duration = float(result.stdout.strip())
+    except (TypeError, ValueError):
+        raise RuntimeError(f"Audio duration read nahi hui: {audio_file}")
+    if duration <= 0:
+        raise RuntimeError("Generated narration audio duration zero hai.")
+    return duration
+
+def create_soft_music(filename, duration):
+    """Create a subtle royalty-free ambient bed locally with FFmpeg."""
+    duration = max(1.0, float(duration))
+    run_command([
+        "ffmpeg", "-y", "-f", "lavfi",
+        "-i", f"sine=frequency=110:sample_rate=44100:duration={duration:.3f}",
+        "-af", "volume=0.035,lowpass=f=420,tremolo=f=0.18:d=0.35,afade=t=in:st=0:d=1.2",
+        "-ar", "44100", "-ac", "2", str(filename)
+    ])
+
 # ------------------------- full daily run -------------------------
 
 def process_video(kind, data, today, topic_title, source_links, vertical):
