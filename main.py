@@ -3,15 +3,18 @@ import re
 import json
 import html
 import time
+import math
 import asyncio
 import datetime
 import subprocess
+import textwrap
 from pathlib import Path
+from urllib.parse import quote
 
 import requests
 import feedparser
 import edge_tts
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageEnhance, ImageFilter
 
 from google.oauth2.credentials import Credentials
 from google.auth.transport.requests import Request
@@ -19,26 +22,25 @@ from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
 
 
-# ==========================================
-# TREND DUNIYA SETTINGS
-# ==========================================
+# =========================================================
+# TREND DUNIYA - FREE AUTOMATED HINDI NEWS VIDEO SYSTEM
+# =========================================================
 
 CHANNEL_NAME = "TrendDuniya"
-
-GEMINI_MODEL = os.getenv(
-    "GEMINI_MODEL",
-    "gemini-3.8-flash"
-)
-
-BACKUP_MODELS = [
-    "gemini-3.6-flash",
-    "gemini-3.5-flash-lite"
-]
-
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+BACKUP_MODELS = ["gemini-3.6-flash", "gemini-3.5-flash-lite"]
 VOICE = "hi-IN-SwaraNeural"
+VOICE_RATE = "+14%"       # Female Hindi voice: slightly faster
+VOICE_PITCH = "+2Hz"
 
 BASE = Path("output")
 BASE.mkdir(exist_ok=True)
+ASSETS = BASE / "assets"
+ASSETS.mkdir(exist_ok=True)
+
+WIKIMEDIA_API = "https://commons.wikimedia.org/w/api.php"
+SESSION = requests.Session()
+SESSION.headers.update({"User-Agent": "TrendDuniyaBot/1.0 (automated educational/news video)"})
 
 FEEDS = {
     "Top News": "https://news.google.com/rss?hl=hi-IN&gl=IN&ceid=IN:hi",
@@ -49,973 +51,490 @@ FEEDS = {
     "Science & Facts": "https://news.google.com/rss/search?q=Science+OR+Space&hl=hi-IN&gl=IN&ceid=IN:hi"
 }
 
-
-# ==========================================
-# GENERAL FUNCTIONS
-# ==========================================
+# ------------------------- utilities -------------------------
 
 def run_command(command):
     subprocess.run(command, check=True)
 
-
 def get_font(size):
-    possible = [
+    candidates = [
         "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf",
-        "/usr/share/fonts/truetype/noto/NotoSansDevanagariUI-Regular.ttf"
+        "/usr/share/fonts/truetype/noto/NotoSansDevanagariUI-Regular.ttf",
+        "/usr/share/fonts/opentype/noto/NotoSansDevanagari-Regular.ttf"
     ]
-
-    for path in possible:
+    for path in candidates:
         if os.path.exists(path):
             return ImageFont.truetype(path, size)
+    raise RuntimeError("Hindi font nahi mila. Workflow me fonts-noto-core install hona chahiye.")
 
-    raise RuntimeError("Hindi font nahi mila.")
+def clean_json(raw):
+    raw = raw.strip()
+    raw = re.sub(r"^```(?:json)?\s*", "", raw)
+    raw = re.sub(r"\s*```$", "", raw)
+    return json.loads(raw)
 
+def safe_name(value):
+    return re.sub(r"[^a-zA-Z0-9_-]+", "_", value)[:60]
 
-def clean_json(text):
-    text = text.strip()
+def wrap_text(draw, text, font, max_width):
+    words = str(text).split()
+    lines, current = [], ""
+    for word in words:
+        trial = (current + " " + word).strip()
+        if draw.textbbox((0, 0), trial, font=font)[2] <= max_width:
+            current = trial
+        else:
+            if current:
+                lines.append(current)
+            current = word
+    if current:
+        lines.append(current)
+    return lines
 
-    text = re.sub(r"^```json\s*", "", text)
-    text = re.sub(r"^```\s*", "", text)
-    text = re.sub(r"\s*```$", "", text)
+def split_narration(text, limit=145):
+    sentences = [p.strip() for p in re.split(r"(?<=[।!?])\s+|\n+", text) if p.strip()]
+    result = []
+    for sentence in sentences:
+        if len(sentence) <= limit:
+            result.append(sentence)
+            continue
+        words, current = sentence.split(), ""
+        for word in words:
+            trial = (current + " " + word).strip()
+            if len(trial) <= limit:
+                current = trial
+            else:
+                if current:
+                    result.append(current)
+                current = word
+        if current:
+            result.append(current)
+    return result[:45] or [text.strip()[:limit]]
 
-    return json.loads(text)
-
-
-# ==========================================
-# 1. TRENDING TOPICS
-# ==========================================
+# ------------------------- trending topics -------------------------
 
 def get_trending_topics():
-    topics = []
-    seen = set()
-
+    topics, seen = [], set()
     for category, url in FEEDS.items():
         try:
-            print("Searching:", category)
-
+            print("RSS:", category)
             feed = feedparser.parse(url)
-
-            for entry in feed.entries[:5]:
-
-                title = html.unescape(
-                    entry.get("title", "")
-                ).strip()
-
-                link = entry.get("link", "")
-
-                summary = html.unescape(
-                    re.sub(
-                        r"<[^>]+>",
-                        " ",
-                        entry.get("summary", "")
-                    )
-                ).strip()
-
-                if not title:
+            for entry in feed.entries[:6]:
+                title = html.unescape(entry.get("title", "")).strip()
+                if not title or title.lower() in seen:
                     continue
-
-                key = title.lower()
-
-                if key in seen:
-                    continue
-
-                seen.add(key)
-
+                seen.add(title.lower())
+                summary = html.unescape(re.sub(r"<[^>]+>", " ", entry.get("summary", "")))
                 topics.append({
                     "category": category,
                     "title": title,
-                    "summary": summary[:1500],
-                    "link": link,
+                    "summary": re.sub(r"\s+", " ", summary).strip()[:1800],
+                    "link": entry.get("link", ""),
                     "published": entry.get("published", "")
                 })
-
-        except Exception as error:
-            print("RSS error:", category, str(error))
-
+        except Exception as exc:
+            print("RSS error:", category, str(exc))
     return topics
 
-
-# ==========================================
-# 2. GEMINI AI WITH RETRY + BACKUP
-# ==========================================
+# ------------------------- Gemini -------------------------
 
 def ask_gemini(prompt):
-
     api_key = os.getenv("GEMINI_API_KEY")
-
     if not api_key:
-        raise RuntimeError(
-            "GEMINI_API_KEY GitHub Secret nahi mila."
-        )
+        raise RuntimeError("GEMINI_API_KEY GitHub Secret nahi mila.")
 
-    models = list(dict.fromkeys(
-        [GEMINI_MODEL] + BACKUP_MODELS
-    ))
-
-    last_error = ""
-
-    for model in models:
-
-        url = (
-            "https://generativelanguage.googleapis.com/"
-            f"v1beta/models/{model}:generateContent"
-        )
-
+    last_error = "No response"
+    for model in dict.fromkeys([GEMINI_MODEL] + BACKUP_MODELS):
+        endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
         payload = {
-            "contents": [{
-                "parts": [{
-                    "text": prompt
-                }]
-            }],
+            "contents": [{"parts": [{"text": prompt}]}],
             "generationConfig": {
-                "temperature": 0.7,
+                "temperature": 0.65,
                 "responseMimeType": "application/json",
                 "maxOutputTokens": 12000
             }
         }
-
         for attempt in range(3):
-
             try:
-                print(
-                    f"Gemini: {model} | Attempt {attempt + 1}/3"
-                )
-
-                response = requests.post(
-                    url,
-                    headers={
-                        "x-goog-api-key": api_key,
-                        "Content-Type": "application/json"
-                    },
+                print(f"Gemini {model} attempt {attempt + 1}/3")
+                response = SESSION.post(
+                    endpoint,
+                    headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
                     json=payload,
                     timeout=180
                 )
-
                 if response.ok:
-
                     data = response.json()
-
-                    try:
-                        result = (
-                            data["candidates"][0]
-                            ["content"]["parts"][0]["text"]
-                        )
-
-                        return clean_json(result)
-
-                    except Exception as error:
-                        last_error = (
-                            "Invalid Gemini JSON response: "
-                            + str(error)
-                        )
-
-                        print(last_error)
-                        break
-
-                last_error = (
-                    f"Model {model}: HTTP "
-                    f"{response.status_code}: "
-                    + response.text[:1200]
-                )
-
+                    return clean_json(data["candidates"][0]["content"]["parts"][0]["text"])
+                last_error = f"{model}: HTTP {response.status_code}: {response.text[:900]}"
                 print(last_error)
-
-                if response.status_code not in (
-                    429, 500, 502, 503, 504
-                ):
+                if response.status_code not in (429, 500, 502, 503, 504):
                     break
-
-            except Exception as error:
-                last_error = str(error)
+            except Exception as exc:
+                last_error = str(exc)
                 print("Gemini connection error:", last_error)
-
             if attempt < 2:
-                wait = 15 * (attempt + 1)
-
-                print(
-                    f"Waiting {wait} seconds before retry..."
-                )
-
-                time.sleep(wait)
-
-        print("Trying backup model...")
-
-    raise RuntimeError(
-        "All Gemini models failed: " + last_error
-    )
-
-
-# ==========================================
-# 3. SHORT + LONG HINDI SCRIPTS
-# ==========================================
+                time.sleep(12 * (attempt + 1))
+    raise RuntimeError("All Gemini models failed: " + last_error)
 
 def make_scripts(topic, all_topics):
-
     headlines = "\n".join(
-        f"- {item['category']}: {item['title']} "
-        f"| {item['summary']}"
-        for item in all_topics[:12]
+        f"- {x['category']}: {x['title']} | {x['summary']}" for x in all_topics[:14]
     )
-
     prompt = f"""
-आप TrendDuniya हिंदी YouTube चैनल के लेखक हैं।
+आप TrendDuniya हिंदी न्यूज़ चैनल के लेखक और वीडियो एडिटर हैं।
 
-आज का मुख्य विषय:
+मुख्य विषय: {topic['title']}
 श्रेणी: {topic['category']}
-हेडलाइन: {topic['title']}
-जानकारी: {topic['summary']}
-स्रोत: {topic['link']}
+RSS जानकारी: {topic['summary']}
+स्रोत लिंक: {topic['link']}
 
-अन्य ट्रेंडिंग विषय:
+दूसरे उपलब्ध ट्रेंड:
 {headlines}
 
-आपको दो अलग-अलग मौलिक हिंदी वीडियो स्क्रिप्ट बनानी हैं।
+दो अलग-अलग स्क्रिप्ट बनाएं:
+1) short: 45-60 सेकंड, तेज़ लेकिन साफ़ बोलने योग्य हिंदी, पहले 3 सेकंड में hook।
+2) long: लगभग 3-5 मिनट, संदर्भ, उपलब्ध तथ्य, प्रभाव, निष्कर्ष और स्वाभाविक transitions।
 
-SHORT VIDEO:
-- 45 से 60 सेकंड की स्क्रिप्ट।
-- पहले 3 सेकंड में आकर्षक Hook।
-- सरल और बोलने योग्य हिंदी।
-- रोचक जानकारी।
-- अंत में छोटा Subscribe संदेश।
+नियम:
+- RSS में उपलब्ध जानकारी से आगे बढ़कर अपुष्ट तथ्य न गढ़ें।
+- ताज़ा घटना की तारीख/आंकड़ा तभी लिखें जब स्रोत में हो।
+- किसी अनुमान को तथ्य न बताएं।
+- छोटे, स्पष्ट वाक्य लिखें जिन्हें महिला न्यूज़ प्रेज़ेंटर स्वाभाविक ढंग से पढ़ सके।
+- हर स्क्रिप्ट को 5-10 visual scenes में बांटें। हर scene के लिए छोटा visual_search शब्दसमूह दें।
+- JSON में short और long के title, narration, description, tags और scenes दें।
+- scenes एक array हो; हर item में "caption" (छोटा हिंदी caption) और "visual_search" (सरल English search terms) हो।
+- केवल valid JSON दें, Markdown नहीं।
 
-LONG VIDEO:
-- लगभग 3 से 5 मिनट की स्क्रिप्ट।
-- आकर्षक शुरुआत।
-- विषय का पूरा संदर्भ।
-- महत्वपूर्ण तथ्य और प्रभाव।
-- अलग-अलग पैराग्राफ।
-- स्पष्ट निष्कर्ष।
-- अनावश्यक दोहराव नहीं।
-
-महत्वपूर्ण नियम:
-- केवल उपलब्ध जानकारी पर आधारित रहें।
-- कोई नकली आंकड़ा या तारीख न बनाएं।
-- अपुष्ट दावों को सच की तरह न बताएं।
-- अनुमान को अनुमान बताएं।
-- स्क्रिप्ट मौलिक हो।
-- भाषा प्राकृतिक हिंदी हो।
-
-केवल JSON लौटाएं। Markdown नहीं।
-
-Format:
-
+उदाहरण संरचना:
 {{
-  "short": {{
-    "title": "Short title",
-    "narration": "पूरी हिंदी स्क्रिप्ट",
-    "description": "वीडियो विवरण",
-    "tags": ["tag1", "tag2"]
-  }},
-  "long": {{
-    "title": "Long title",
-    "narration": "पूरी विस्तृत हिंदी स्क्रिप्ट",
-    "description": "वीडियो विवरण",
-    "tags": ["tag1", "tag2"]
-  }}
+ "short": {{"title":"...", "narration":"...", "description":"...", "tags":["..."], "scenes":[{{"caption":"...", "visual_search":"..."} }]}},
+ "long": {{"title":"...", "narration":"...", "description":"...", "tags":["..."], "scenes":[{{"caption":"...", "visual_search":"..."} }]}}
 }}
 """
-
     result = ask_gemini(prompt)
-
-    for key in ("short", "long"):
-
-        if key not in result:
-            raise RuntimeError(
-                f"Gemini response me {key} missing hai."
-            )
-
+    for kind in ("short", "long"):
         for field in ("title", "narration", "description"):
-            if not result[key].get(field):
-                raise RuntimeError(
-                    f"{key} me {field} missing hai."
-                )
-
+            if not result.get(kind, {}).get(field):
+                raise RuntimeError(f"Gemini response me {kind}.{field} missing hai.")
+        if not isinstance(result[kind].get("scenes"), list):
+            result[kind]["scenes"] = []
     return result
 
+# ------------------------- free images from Wikimedia Commons -------------------------
 
-# ==========================================
-# 4. HINDI AI VOICE
-# ==========================================
+def find_commons_image(search_term, index):
+    if not search_term:
+        return None
+    try:
+        params = {
+            "action": "query", "format": "json", "generator": "search",
+            "gsrsearch": search_term, "gsrnamespace": 6, "gsrlimit": 8,
+            "prop": "imageinfo", "iiprop": "url|extmetadata", "iiurlwidth": 1600
+        }
+        data = SESSION.get(WIKIMEDIA_API, params=params, timeout=35).json()
+        pages = list(data.get("query", {}).get("pages", {}).values())
+        for page in pages:
+            info = (page.get("imageinfo") or [{}])[0]
+            url = info.get("thumburl") or info.get("url")
+            if not url or not re.search(r"\.(jpg|jpeg|png|webp)(?:\?|$)", url, re.I):
+                continue
+            content = SESSION.get(url, timeout=45)
+            content.raise_for_status()
+            path = ASSETS / f"commons_{index}.jpg"
+            path.write_bytes(content.content)
+            meta = info.get("extmetadata", {})
+            license_name = meta.get("LicenseShortName", {}).get("value", "Wikimedia Commons")
+            artist = re.sub(r"<[^>]+>", "", meta.get("Artist", {}).get("value", "Author not listed"))
+            page_url = "https://commons.wikimedia.org/wiki/" + quote(page.get("title", "").replace(" ", "_"))
+            return {"path": path, "title": page.get("title", ""), "license": license_name, "artist": artist, "url": page_url}
+    except Exception as exc:
+        print("Commons image search failed:", str(exc)[:250])
+    return None
+
+def collect_scene_images(scenes, fallback_topic):
+    found, credits = [], []
+    for i, scene in enumerate(scenes):
+        term = str(scene.get("visual_search", "")).strip() or fallback_topic
+        item = find_commons_image(term, i)
+        found.append(item)
+        if item:
+            credits.append(
+                f"{item['title']} — {item['artist']} — {item['license']} — {item['url']}"
+            )
+        else:
+            credits.append(None)
+        print("Scene image", i + 1, "found" if item else "animated graphic fallback")
+    return found, [x for x in credits if x]
+
+# ------------------------- voice and audio -------------------------
 
 async def make_voice(text, filename):
-
-    communicate = edge_tts.Communicate(
-        text=text,
-        voice=VOICE,
-        rate="+0%",
-        volume="+0%"
+    speaker = edge_tts.Communicate(
+        text=text, voice=VOICE, rate=VOICE_RATE, pitch=VOICE_PITCH, volume="+0%"
     )
-
-    await communicate.save(str(filename))
-
+    await speaker.save(str(filename))
 
 def audio_duration(filename):
-
     result = subprocess.check_output([
-        "ffprobe",
-        "-v", "error",
-        "-show_entries", "format=duration",
-        "-of", "default=noprint_wrappers=1:nokey=1",
-        str(filename)
+        "ffprobe", "-v", "error", "-show_entries", "format=duration",
+        "-of", "default=noprint_wrappers=1:nokey=1", str(filename)
     ], text=True)
-
     return float(result.strip())
 
-
-# ==========================================
-# 5. HINDI TEXT WRAPPING
-# ==========================================
-
-def wrap_text(draw, text, font, max_width):
-
-    words = text.split()
-
-    lines = []
-    current = ""
-
-    for word in words:
-
-        test = (current + " " + word).strip()
-
-        width = draw.textbbox(
-            (0, 0),
-            test,
-            font=font
-        )[2]
-
-        if width <= max_width:
-            current = test
-
-        else:
-            if current:
-                lines.append(current)
-
-            current = word
-
-    if current:
-        lines.append(current)
-
-    return lines
-
-
-def make_paragraphs(narration):
-
-    raw_parts = [
-        p.strip()
-        for p in re.split(r"[\n।!?]+", narration)
-        if p.strip()
-    ]
-
-    parts = []
-
-    for part in raw_parts:
-
-        if len(part) <= 160:
-            parts.append(part)
-
-        else:
-            words = part.split()
-            current = ""
-
-            for word in words:
-
-                test = (current + " " + word).strip()
-
-                if len(test) <= 150:
-                    current = test
-
-                else:
-                    if current:
-                        parts.append(current)
-
-                    current = word
-
-            if current:
-                parts.append(current)
-
-    if not parts:
-        parts = [narration.strip()]
-
-    return parts[:40]
-
-
-# ==========================================
-# 6. VIDEO SLIDE DESIGN
-# ==========================================
-
-def make_slide(text, filename, vertical=False):
-
-    width, height = (
-        (1080, 1920)
-        if vertical
-        else (1280, 720)
-    )
-
-    image = Image.new(
-        "RGB",
-        (width, height),
-        (13, 17, 29)
-    )
-
-    draw = ImageDraw.Draw(image)
-
-    title_font = get_font(58 if vertical else 42)
-    body_font = get_font(48 if vertical else 36)
-    small_font = get_font(30 if vertical else 25)
-
-    draw.rectangle(
-        (0, 0, width, 18),
-        fill=(220, 35, 45)
-    )
-
-    draw.text(
-        (55, 65),
-        CHANNEL_NAME,
-        font=title_font,
-        fill=(245, 55, 65)
-    )
-
-    draw.text(
-        (55, 165),
-        "आज की खास जानकारी",
-        font=small_font,
-        fill=(190, 195, 210)
-    )
-
-    lines = wrap_text(
-        draw,
-        text,
-        body_font,
-        width - 120
-    )
-
-    line_height = 75 if vertical else 58
-
-    total_height = len(lines) * line_height
-
-    y = max(
-        350,
-        (height - total_height) // 2
-    )
-
-    for line in lines:
-
-        draw.text(
-            (60, y),
-            line,
-            font=body_font,
-            fill=(255, 255, 255)
-        )
-
-        y += line_height
-
-    draw.text(
-        (55, height - 100),
-        "ऐसी ही जानकारी के लिए Subscribe करें",
-        font=small_font,
-        fill=(220, 220, 220)
-    )
-
-    image.save(filename, quality=92)
-
-
-# ==========================================
-# 7. VIDEO CREATION WITH FFMPEG
-# ==========================================
-
-def make_video(
-    narration,
-    audio_file,
-    output_file,
-    vertical=False
-):
-
-    paragraphs = make_paragraphs(narration)
-
-    if not paragraphs:
-        raise RuntimeError("Video script empty hai.")
-
-    duration = audio_duration(audio_file)
-
-    folder = BASE / (
-        "short_slides"
-        if vertical
-        else "long_slides"
-    )
-
-    folder.mkdir(exist_ok=True)
-
-    slide_files = []
-
-    for index, paragraph in enumerate(paragraphs):
-
-        slide = folder / f"slide_{index:02d}.jpg"
-
-        make_slide(
-            paragraph,
-            slide,
-            vertical
-        )
-
-        slide_files.append(slide)
-
-    total_chars = sum(
-        max(1, len(p))
-        for p in paragraphs
-    )
-
-    concat_file = folder / "slides.txt"
-
-    with open(
-        concat_file,
-        "w",
-        encoding="utf-8"
-    ) as file:
-
-        for slide, paragraph in zip(
-            slide_files,
-            paragraphs
-        ):
-
-            seconds = (
-                duration * len(paragraph) / total_chars
-            )
-
-            file.write(
-                f"file '{slide.resolve()}'\n"
-            )
-
-            file.write(
-                f"duration {seconds:.3f}\n"
-            )
-
-        file.write(
-            f"file '{slide_files[-1].resolve()}'\n"
-        )
-
-    size = (
-        "1080:1920"
-        if vertical
-        else "1280:720"
-    )
-
+def create_soft_music(filename, duration):
+    # Original, generated low-volume ambient tones; no commercial music track.
+    # ffmpeg's sine sources are mixed into a quiet, simple background bed.
     run_command([
-        "ffmpeg",
-        "-y",
-
-        "-f", "concat",
-        "-safe", "0",
-        "-i", str(concat_file),
-
-        "-i", str(audio_file),
-
-        "-vf",
-        f"scale={size}:force_original_aspect_ratio=decrease,"
-        f"pad={size}:(ow-iw)/2:(oh-ih)/2,"
-        "fps=30,format=yuv420p",
-
-        "-c:v", "libx264",
-        "-preset", "veryfast",
-
-        "-c:a", "aac",
-        "-b:a", "128k",
-
-        "-shortest",
-        "-movflags", "+faststart",
-
-        str(output_file)
+        "ffmpeg", "-y",
+        "-f", "lavfi", "-i", f"sine=frequency=110:duration={duration}",
+        "-f", "lavfi", "-i", f"sine=frequency=164.81:duration={duration}",
+        "-filter_complex",
+        "[0:a]volume=0.035,lowpass=f=450[a0];[1:a]volume=0.018,lowpass=f=650[a1];[a0][a1]amix=inputs=2:duration=longest,afade=t=in:st=0:d=2,afade=t=out:st=" + str(max(0, duration-3)) + ":d=3",
+        "-c:a", "libmp3lame", "-q:a", "7", str(filename)
     ])
 
-    if not output_file.exists():
-        raise RuntimeError("Video file create nahi hui.")
+# ------------------------- visual scene artwork -------------------------
 
-    print("Video created:", output_file)
+def make_scene_image(caption, image_info, filename, vertical, scene_no, total):
+    width, height = (1080, 1920) if vertical else (1280, 720)
+    if image_info:
+        try:
+            source = Image.open(image_info["path"]).convert("RGB")
+            ratio = max(width / source.width, height / source.height)
+            source = source.resize((int(source.width * ratio), int(source.height * ratio)), Image.Resampling.LANCZOS)
+            left = (source.width - width) // 2
+            top = (source.height - height) // 2
+            image = source.crop((left, top, left + width, top + height))
+            image = ImageEnhance.Color(image).enhance(0.82)
+            image = ImageEnhance.Brightness(image).enhance(0.62)
+        except Exception:
+            image = Image.new("RGB", (width, height), (14, 20, 36))
+    else:
+        # Original graphic fallback, not a stock image.
+        image = Image.new("RGB", (width, height), (12, 18, 34))
+        draw0 = ImageDraw.Draw(image)
+        for y in range(height):
+            shade = int(16 + 20 * y / height)
+            draw0.line((0, y, width, y), fill=(shade, shade + 4, shade + 18))
+        draw0.ellipse((int(width*.58), int(height*.16), int(width*1.18), int(height*.76)), outline=(130, 35, 48), width=12)
+        draw0.ellipse((int(width*.66), int(height*.23), int(width*1.1), int(height*.67)), outline=(55, 75, 110), width=5)
 
+    draw = ImageDraw.Draw(image, "RGBA")
+    # Dark lower caption panel and red news accent.
+    panel_top = int(height * (0.66 if vertical else 0.62))
+    draw.rectangle((0, panel_top, width, height), fill=(5, 8, 18, 205))
+    draw.rectangle((0, 0, width, 15), fill=(225, 35, 48, 255))
+    title_font = get_font(42 if vertical else 30)
+    caption_font = get_font(58 if vertical else 43)
+    small_font = get_font(28 if vertical else 22)
+    draw.text((48, 45), CHANNEL_NAME.upper(), font=title_font, fill=(255, 75, 82, 255), stroke_width=1)
+    draw.text((48, 115), f"TOP STORY  •  {scene_no:02d}/{total:02d}", font=small_font, fill=(235, 235, 245, 240))
+    lines = wrap_text(draw, caption, caption_font, width - 100)
+    line_h = 82 if vertical else 58
+    y = panel_top + 65
+    for line in lines[:4]:
+        draw.text((50, y), line, font=caption_font, fill=(255, 255, 255, 255), stroke_width=2, stroke_fill=(0, 0, 0, 180))
+        y += line_h
+    draw.text((48, height - 78), "खबरें • जानकारी • ट्रेंड", font=small_font, fill=(225, 225, 235, 240))
+    image.save(filename, quality=92)
 
-# ==========================================
-# 8. THUMBNAIL
-# ==========================================
+def render_animated_video(narration, scenes, image_infos, audio_file, output_file, vertical=False):
+    total_audio = audio_duration(audio_file)
+    captions = [str(s.get("caption", "")).strip() for s in scenes if str(s.get("caption", "")).strip()]
+    if not captions:
+        captions = split_narration(narration, 110)
+    # Use no more scenes than practical; each segment receives narration-time share.
+    captions = captions[:18]
+    if len(image_infos) < len(captions):
+        image_infos = list(image_infos) + [None] * (len(captions) - len(image_infos))
+    weights = [max(12, len(c)) for c in captions]
+    weight_total = sum(weights)
+    folder = BASE / (safe_name(output_file.stem) + "_frames")
+    folder.mkdir(exist_ok=True)
+    clips = []
+    for i, caption in enumerate(captions):
+        duration = max(2.8, total_audio * weights[i] / weight_total)
+        still = folder / f"scene_{i:02d}.jpg"
+        make_scene_image(caption, image_infos[i], still, vertical, i + 1, len(captions))
+        clip = folder / f"clip_{i:02d}.mp4"
+        # Gentle Ken Burns zoom/pan; alternating direction keeps scenes alive.
+        zoom_expr = "min(zoom+0.0009,1.12)" if i % 2 == 0 else "if(lte(zoom,1.0),1.12,max(1.0,zoom-0.0009))"
+        x_expr = "iw/2-(iw/zoom/2)" if i % 2 == 0 else "(iw-iw/zoom)*(on/ max(1,({}*30)))".format(duration)
+        vf = (
+            f"scale={('1080:1920' if vertical else '1280:720')}:force_original_aspect_ratio=increase,"
+            f"crop={('1080:1920' if vertical else '1280:720')},"
+            f"zoompan=z='{zoom_expr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={max(1,int(duration*30))}:s={('1080x1920' if vertical else '1280x720')}:fps=30,"
+            "fade=t=in:st=0:d=0.35,fade=t=out:st=" + str(max(0.5, duration-0.35)) + ":d=0.35,format=yuv420p"
+        )
+        run_command([
+            "ffmpeg", "-y", "-loop", "1", "-i", str(still), "-t", f"{duration:.3f}",
+            "-vf", vf, "-an", "-c:v", "libx264", "-preset", "veryfast",
+            "-pix_fmt", "yuv420p", str(clip)
+        ])
+        clips.append(clip)
+
+    concat_file = folder / "clips.txt"
+    with open(concat_file, "w", encoding="utf-8") as f:
+        for clip in clips:
+            f.write(f"file '{clip.resolve()}'\n")
+
+    silent_video = folder / "joined.mp4"
+    run_command([
+        "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_file),
+        "-c", "copy", str(silent_video)
+    ])
+
+    music_file = folder / "ambient.mp3"
+    create_soft_music(music_file, total_audio + 2)
+    run_command([
+        "ffmpeg", "-y", "-i", str(silent_video), "-i", str(audio_file), "-i", str(music_file),
+        "-filter_complex",
+        "[1:a]volume=1.0,apad[voice];[2:a]volume=0.12[bg];[voice][bg]amix=inputs=2:duration=first:dropout_transition=2[a]",
+        "-map", "0:v:0", "-map", "[a]", "-t", str(total_audio),
+        "-c:v", "copy", "-c:a", "aac", "-b:a", "160k",
+        "-movflags", "+faststart", str(output_file)
+    ])
+    if not output_file.exists() or output_file.stat().st_size < 10000:
+        raise RuntimeError("Final animated video create nahi hui.")
+    print("Animated video created:", output_file)
+
+# ------------------------- thumbnail -------------------------
 
 def make_thumbnail(title, filename):
-
-    image = Image.new(
-        "RGB",
-        (1280, 720),
-        (13, 17, 29)
-    )
-
+    image = Image.new("RGB", (1280, 720), (12, 18, 34))
     draw = ImageDraw.Draw(image)
-
-    draw.rectangle(
-        (0, 0, 1280, 18),
-        fill=(220, 35, 45)
-    )
-
-    draw.text(
-        (65, 55),
-        "TREND DUNIYA",
-        font=get_font(58),
-        fill=(245, 55, 65)
-    )
-
-    lines = wrap_text(
-        draw,
-        title,
-        get_font(68),
-        1120
-    )
-
-    y = 250
-
+    draw.rectangle((0, 0, 1280, 16), fill=(225, 35, 48))
+    draw.text((60, 50), "TREND DUNIYA", font=get_font(58), fill=(255, 65, 75))
+    lines = wrap_text(draw, title, get_font(66), 1120)
+    y = 245
     for line in lines[:4]:
-
-        draw.text(
-            (65, y),
-            line,
-            font=get_font(68),
-            fill="white"
-        )
-
-        y += 95
-
-    draw.text(
-        (65, 630),
-        "पूरी जानकारी के लिए वीडियो देखें",
-        font=get_font(32),
-        fill=(220, 220, 220)
-    )
-
+        draw.text((60, y), line, font=get_font(66), fill="white", stroke_width=2, stroke_fill=(0, 0, 0))
+        y += 92
+    draw.text((60, 635), "पूरी जानकारी के लिए वीडियो देखें", font=get_font(30), fill=(225, 225, 235))
     image.save(filename, quality=95)
 
-
-# ==========================================
-# 9. YOUTUBE LOGIN
-# ==========================================
+# ------------------------- YouTube -------------------------
 
 def youtube_login():
-
-    if not Path("client_secret.json").exists():
-        raise RuntimeError(
-            "client_secret.json nahi mila."
-        )
-
-    if not Path("token.json").exists():
-        raise RuntimeError(
-            "token.json nahi mila."
-        )
-
-    credentials = Credentials.from_authorized_user_file(
-        "token.json",
-        ["https://www.googleapis.com/auth/youtube.upload"]
+    if not Path("client_secret.json").exists() or not Path("token.json").exists():
+        raise RuntimeError("YouTube client_secret.json ya token.json missing hai.")
+    creds = Credentials.from_authorized_user_file(
+        "token.json", ["https://www.googleapis.com/auth/youtube.upload"]
     )
+    if creds.expired and creds.refresh_token:
+        creds.refresh(Request())
+    if not creds.valid:
+        raise RuntimeError("YouTube token invalid ya expired hai.")
+    return build("youtube", "v3", credentials=creds, cache_discovery=False)
 
-    if credentials.expired and credentials.refresh_token:
-
-        credentials.refresh(Request())
-
-    if not credentials.valid:
-
-        raise RuntimeError(
-            "YouTube token invalid ya expired hai."
-        )
-
-    return build(
-        "youtube",
-        "v3",
-        credentials=credentials,
-        cache_discovery=False
-    )
-
-
-# ==========================================
-# 10. YOUTUBE UPLOAD
-# ==========================================
-
-def upload_video(
-    youtube,
-    video_file,
-    title,
-    description,
-    tags,
-    is_short=False
-):
-
+def upload_video(youtube, video_file, title, description, tags, is_short=False):
     if not Path(video_file).exists():
-        raise RuntimeError(
-            "Upload video file nahi mili."
-        )
-
-    clean_tags = [
-        str(tag)[:30]
-        for tag in tags[:15]
-    ]
-
-    if is_short:
-
-        title = title[:85]
-
-        if "#Shorts" not in title:
-            title += " #Shorts"
-
+        raise RuntimeError("Upload video file nahi mili.")
+    clean_tags = [str(tag)[:30] for tag in (tags or [])[:15]]
+    if is_short and "#Shorts" not in title:
+        title = title[:85] + " #Shorts"
     body = {
-
         "snippet": {
-
             "title": title[:100],
-
             "description": description[:4500],
-
             "tags": clean_tags,
-
             "categoryId": "25",
-
             "defaultLanguage": "hi",
-
             "defaultAudioLanguage": "hi"
         },
-
-        "status": {
-
-            "privacyStatus": "public",
-
-            "selfDeclaredMadeForKids": False
-        }
+        "status": {"privacyStatus": "public", "selfDeclaredMadeForKids": False}
     }
-
-    media = MediaFileUpload(
-        str(video_file),
-        mimetype="video/mp4",
-        chunksize=8 * 1024 * 1024,
-        resumable=True
-    )
-
-    request = youtube.videos().insert(
-        part="snippet,status",
-        body=body,
-        media_body=media
-    )
-
+    media = MediaFileUpload(str(video_file), mimetype="video/mp4", chunksize=8 * 1024 * 1024, resumable=True)
+    request = youtube.videos().insert(part="snippet,status", body=body, media_body=media)
     response = None
-
     while response is None:
-
         status, response = request.next_chunk()
-
         if status:
-
-            print(
-                "Upload progress:",
-                int(status.progress() * 100),
-                "%"
-            )
-
+            print("Upload progress:", int(status.progress() * 100), "%")
     video_id = response["id"]
-
-    print("Uploaded:", title)
-
-    print(
-        "YouTube link: "
-        "https://www.youtube.com/watch?v=" + video_id
-    )
-
+    print("Uploaded:", title, "https://www.youtube.com/watch?v=" + video_id)
     return video_id
 
+# ------------------------- full daily run -------------------------
 
-# ==========================================
-# 11. DAILY AUTOMATION
-# ==========================================
+def process_video(kind, data, today, topic_title, source_links, vertical):
+    audio = BASE / f"{kind}.mp3"
+    video = BASE / f"TrendDuniya_{kind.title()}_{today}.mp4"
+    asyncio.run(make_voice(data["narration"], audio))
+    scenes = data.get("scenes") or [{"caption": p, "visual_search": topic_title} for p in split_narration(data["narration"], 110)]
+    images, credits = collect_scene_images(scenes[:18], topic_title)
+    render_animated_video(data["narration"], scenes[:18], images, audio, video, vertical)
+    description = data["description"] + "\n\nस्रोत / अधिक जानकारी:\n" + source_links
+    if credits:
+        description += "\n\nचित्र श्रेय (Wikimedia Commons):\n" + "\n".join(credits[:18])
+    if vertical:
+        description += "\n\n#Shorts #TrendDuniya"
+    else:
+        description += "\n\nTrendDuniya को Subscribe करें।"
+    return video, description
 
 def main():
-
-    print("\n================================")
-    print("       TREND DUNIYA AI")
-    print("================================\n")
-
+    print("\n========== TREND DUNIYA AI ==========\n")
     today = datetime.date.today().isoformat()
-
-    print("1. Searching trending topics...")
-
+    print("1. Trending topics...")
     topics = get_trending_topics()
-
     if not topics:
-
-        raise RuntimeError(
-            "RSS se koi topic nahi mila."
-        )
-
+        raise RuntimeError("RSS se koi topic nahi mila.")
     selected = topics[0]
+    print("Selected:", selected["category"], "-", selected["title"])
 
-    print("Selected category:", selected["category"])
+    print("2. Gemini scripts...")
+    scripts = make_scripts(selected, topics)
+    source_links = "\n".join(x["link"] for x in topics[:8] if x.get("link"))
+    with open(BASE / f"scripts_{today}.json", "w", encoding="utf-8") as f:
+        json.dump(scripts, f, ensure_ascii=False, indent=2)
 
-    print("Selected topic:", selected["title"])
-
-    print("\n2. Gemini Hindi scripts bana raha hai...")
-
-    scripts = make_scripts(
-        selected,
-        topics
+    print("3. Short video: voice, free visuals, motion, captions...")
+    short_video, short_description = process_video(
+        "short", scripts["short"], today, selected["title"], source_links, True
     )
 
-    short_data = scripts["short"]
-    long_data = scripts["long"]
-
-    source_links = "\n".join(
-        item["link"]
-        for item in topics[:8]
-        if item.get("link")
-    )
-
-    short_description = (
-        short_data["description"]
-        + "\n\nस्रोत / अधिक जानकारी:\n"
-        + source_links
-        + "\n\n#Shorts #TrendDuniya"
-    )
-
-    long_description = (
-        long_data["description"]
-        + "\n\nस्रोत / अधिक जानकारी:\n"
-        + source_links
-        + "\n\nTrendDuniya को Subscribe करें।"
-    )
-
-    script_file = BASE / f"scripts_{today}.json"
-
-    with open(
-        script_file,
-        "w",
-        encoding="utf-8"
-    ) as file:
-
-        json.dump(
-            scripts,
-            file,
-            ensure_ascii=False,
-            indent=2
-        )
-
-    print("\n3. Hindi AI voice bana rahe hain...")
-
-    short_audio = BASE / "short.mp3"
-    long_audio = BASE / "long.mp3"
-
-    asyncio.run(
-        make_voice(
-            short_data["narration"],
-            short_audio
-        )
-    )
-
-    asyncio.run(
-        make_voice(
-            long_data["narration"],
-            long_audio
-        )
-    )
-
-    print("\n4. Short video bana rahe hain...")
-
-    short_video = BASE / f"TrendDuniya_Short_{today}.mp4"
-
-    make_video(
-        short_data["narration"],
-        short_audio,
-        short_video,
-        vertical=True
-    )
-
-    print("\n5. Long video bana rahe hain...")
-
-    long_video = BASE / f"TrendDuniya_Long_{today}.mp4"
-
-    make_video(
-        long_data["narration"],
-        long_audio,
-        long_video,
-        vertical=False
+    print("4. Long video: voice, free visuals, motion, captions...")
+    long_video, long_description = process_video(
+        "long", scripts["long"], today, selected["title"], source_links, False
     )
 
     thumbnail = BASE / f"thumbnail_{today}.jpg"
+    make_thumbnail(scripts["long"]["title"], thumbnail)
 
-    make_thumbnail(
-        long_data["title"],
-        thumbnail
-    )
-
-    print("\n6. Connecting YouTube...")
-
+    print("5. Connecting YouTube...")
     youtube = youtube_login()
 
-    print("\n7. Uploading Short...")
-
+    print("6. Uploading Short...")
     short_id = upload_video(
-        youtube,
-        short_video,
-        short_data["title"],
-        short_description,
-        short_data.get("tags", []),
-        is_short=True
+        youtube, short_video, scripts["short"]["title"], short_description,
+        scripts["short"].get("tags", []), True
     )
 
-    print("\n8. Uploading Long video...")
-
+    print("7. Uploading Long...")
     long_id = upload_video(
-        youtube,
-        long_video,
-        long_data["title"],
-        long_description,
-        long_data.get("tags", []),
-        is_short=False
+        youtube, long_video, scripts["long"]["title"], long_description,
+        scripts["long"].get("tags", []), False
     )
 
-    print("\n9. Uploading Long thumbnail...")
-
+    print("8. Uploading thumbnail...")
     try:
-
         youtube.thumbnails().set(
             videoId=long_id,
-            media_body=MediaFileUpload(
-                str(thumbnail),
-                mimetype="image/jpeg"
-            )
+            media_body=MediaFileUpload(str(thumbnail), mimetype="image/jpeg")
         ).execute()
-
         print("Thumbnail uploaded.")
+    except Exception as exc:
+        print("Thumbnail upload warning:", str(exc))
 
-    except Exception as error:
-
-        print(
-            "Thumbnail upload failed:",
-            str(error)
-        )
-
-    print("\n================================")
-    print("TREND DUNIYA PROCESS COMPLETE")
-    print("================================")
-
-    print(
-        "Short: https://www.youtube.com/watch?v="
-        + short_id
-    )
-
-    print(
-        "Long: https://www.youtube.com/watch?v="
-        + long_id
-    )
-
-
-# ==========================================
-# START
-# ==========================================
+    print("\n========== PROCESS COMPLETE ==========")
+    print("Short: https://www.youtube.com/watch?v=" + short_id)
+    print("Long: https://www.youtube.com/watch?v=" + long_id)
 
 if __name__ == "__main__":
-
     try:
         main()
-
-    except Exception as error:
-
-        print("\nPROCESS FAILED:")
-        print(str(error))
-
+    except Exception as exc:
+        print("\nPROCESS FAILED:", str(exc))
         raise
