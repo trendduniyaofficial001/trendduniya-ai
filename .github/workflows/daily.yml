@@ -1,3 +1,4 @@
+
 name: TrendDuniya Daily AI
 
 on:
@@ -34,13 +35,14 @@ jobs:
           CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET_JSON }}
           TOKEN: ${{ secrets.YOUTUBE_TOKEN_JSON }}
         run: |
-          echo "$CLIENT_SECRET" > client_secret.json
-          echo "$TOKEN" > token.json
+          printf '%s' "$CLIENT_SECRET" > client_secret.json
+          printf '%s' "$TOKEN" > token.json
 
       - name: Start TrendDuniya AI
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-        run: python main.Pyar
+        run: python main.py
+
       - name: Save Generated Videos
         if: always()
         uses: actions/upload-artifact@v4
