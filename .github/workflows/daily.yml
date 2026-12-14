@@ -40,4 +40,12 @@ jobs:
       - name: Start TrendDuniya AI
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-        run: python main.py
+        run: python main.Pyar
+      - name: Save Generated Videos
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: TrendDuniya-Videos
+          path: output/*.mp4
+          retention-days: 7
+          if-no-files-found: warn
