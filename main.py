@@ -1,4 +1,4 @@
-2026-12-14T05:38:23.0825829Z ##[group]Run python main.py
+2026-12-14T05:58:21.4621895Z ##[group]Run python main.py
 python main.py
 shell: /usr/bin/bash -e {0}
 env:
@@ -9,69 +9,30 @@ env:
   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.11.18/x64
   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.11.18/x64/lib
   GEMINI_API_KEY: ***
-================================================
-TREND DUNIYA - HINDI AI NEWS VIDEO
-================================================
-Selected topic: Year Ender 2026: 2026 के 10 बड़े टेक लॉन्च, स्मार्टफोन से लेकर AI रोबोट तक ने खींचा ध्यान - Navbharat Live
-Gemini model used: gemini-3.8-flash
-PHOTO OK: news event photography | Public domain | Roger Pic | https://commons.wikimedia.org/
-PHOTO OK: news event photography | Public domain | Roger Pic | https://commons.wikimedia.org/
-PHOTO OK: news event photography | CC BY 4.0 | Christian Ferrer | https://commons.wikimedia.org/
-Photo search warning [futuristic technology gadgets exhibition]: 429 Client Error: Too Many Requests for url: https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=futuristic+technology+gadgets+exhibition+filetype%3Abitmap&gsrnamespace=6&gsrlimit=12&prop=imageinfo&iiprop=url%7Cextmetadata&iiurlwidth=1600
-PHOTO OK: news event photography | CC BY-SA 3.0 | Alexandre Buisse ( Nattfodd ) | https://commons.wikimedia.org/
-Commons video search warning [news studio female presenter closing]: 429 Client Error: Too Many Requests for url: https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=news+studio+female+presenter+closing+filetype%3Avideo&gsrnamespace=6&gsrlimit=10&prop=imageinfo&iiprop=url%7Cextmetadata
-Commons video search warning [studio female presenter closing]: 429 Client Error: Too Many Requests for url: https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=studio+female+presenter+closing+filetype%3Avideo&gsrnamespace=6&gsrlimit=10&prop=imageinfo&iiprop=url%7Cextmetadata
-Photo search warning [news studio female presenter closing]: 429 Client Error: Too Many Requests for url: https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=news+studio+female+presenter+closing+filetype%3Abitmap&gsrnamespace=6&gsrlimit=12&prop=imageinfo&iiprop=url%7Cextmetadata&iiurlwidth=1600
-PHOTO OK: news event photography | CC BY-SA 4.0 | Christian Ferrer | https://commons.wikimedia.org/
-Commons audio search warning [news ambience sound effect]: 429 Client Error: Too Many Requests for url: https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=news+ambience+sound+effect+filetype%3Aaudio&gsrnamespace=6&gsrlimit=10&prop=imageinfo&iiprop=url%7Cextmetadata
-Commons audio search warning [ambience]: 429 Client Error: Too Many Requests for url: https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=ambience+filetype%3Aaudio&gsrnamespace=6&gsrlimit=10&prop=imageinfo&iiprop=url%7Cextmetadata
-Commons audio search warning [news ambience sound effect]: 429 Client Error: Too Many Requests for url: https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=news+ambience+sound+effect+filetype%3Aaudio&gsrnamespace=6&gsrlimit=10&prop=imageinfo&iiprop=url%7Cextmetadata
-Commons audio search warning [ambience]: 429 Client Error: Too Many Requests for url: https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=ambience+filetype%3Aaudio&gsrnamespace=6&gsrlimit=10&prop=imageinfo&iiprop=url%7Cextmetadata
-Commons audio search warning [news ambience sound effect]: 429 Client Error: Too Many Requests for url: https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=news+ambience+sound+effect+filetype%3Aaudio&gsrnamespace=6&gsrlimit=10&prop=imageinfo&iiprop=url%7Cextmetadata
-Commons audio search warning [ambience]: 429 Client Error: Too Many Requests for url: https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=ambience+filetype%3Aaudio&gsrnamespace=6&gsrlimit=10&prop=imageinfo&iiprop=url%7Cextmetadata
-Commons audio search warning [news ambience sound effect]: 429 Client Error: Too Many Requests for url: https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=news+ambience+sound+effect+filetype%3Aaudio&gsrnamespace=6&gsrlimit=10&prop=imageinfo&iiprop=url%7Cextmetadata
-Commons audio search warning [ambience]: 429 Client Error: Too Many Requests for url: https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=ambience+filetype%3Aaudio&gsrnamespace=6&gsrlimit=10&prop=imageinfo&iiprop=url%7Cextmetadata
-Commons audio search warning [news ambience sound effect]: 429 Client Error: Too Many Requests for url: https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=news+ambience+sound+effect+filetype%3Aaudio&gsrnamespace=6&gsrlimit=10&prop=imageinfo&iiprop=url%7Cextmetadata
-Commons audio search warning [ambience]: 429 Client Error: Too Many Requests for url: https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=ambience+filetype%3Aaudio&gsrnamespace=6&gsrlimit=10&prop=imageinfo&iiprop=url%7Cextmetadata
-LOGO WARNING: TrendDuniya_logo.png repo ke root mein nahi mili; watermark skip hua.
-PHOTO OK: news event photography | CC BY-SA 3.0 | Benh LIEU SONG | https://commons.wikimedia.org/
-PHOTO OK: news event photography | CC BY 4.0 | Christian Ferrer | https://commons.wikimedia.org/
-PHOTO OK: modern high end smartphone close up rotating | CC BY-SA 4.0 | William Murphy | https://commons.wikimedia.org/
-PHOTO OK: news event photography | CC BY-SA 3.0 | Myrabella | https://commons.wikimedia.org/
-Photo search warning [ai powered humanoid robot walking]: 429 Client Error: Too Many Requests for url: https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=ai+powered+humanoid+robot+walking+filetype%3Abitmap&gsrnamespace=6&gsrlimit=12&prop=imageinfo&iiprop=url%7Cextmetadata&iiurlwidth=1600
-PHOTO OK: news event photography | CC BY 4.0 | Tournasol7 | https://commons.wikimedia.org/
-Commons video search warning [robotic arm automation factory lab]: 429 Client Error: Too Many Requests for url: https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=robotic+arm+automation+factory+lab+filetype%3Avideo&gsrnamespace=6&gsrlimit=10&prop=imageinfo&iiprop=url%7Cextmetadata
-Photo search warning [robotic arm automation factory lab]: 429 Client Error: Too Many Requests for url: https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=robotic+arm+automation+factory+lab+filetype%3Abitmap&gsrnamespace=6&gsrlimit=12&prop=imageinfo&iiprop=url%7Cextmetadata&iiurlwidth=1600
-PHOTO OK: news event photography | Public domain | NASA, Astronaut Michael Edward Fossum | https://commons.wikimedia.org/
-Commons video search warning [connected smart devices ecosystem concept]: 429 Client Error: Too Many Requests for url: https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=connected+smart+devices+ecosystem+concept+filetype%3Avideo&gsrnamespace=6&gsrlimit=10&prop=imageinfo&iiprop=url%7Cextmetadata
-Photo search warning [connected smart devices ecosystem concept]: 429 Client Error: Too Many Requests for url: https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=connected+smart+devices+ecosystem+concept+filetype%3Abitmap&gsrnamespace=6&gsrlimit=12&prop=imageinfo&iiprop=url%7Cextmetadata&iiurlwidth=1600
-PHOTO OK: news event photography | CC BY-SA 3.0 | Myrabella | https://commons.wikimedia.org/
-Commons video search warning [female news presenter smiling sign off studio]: 429 Client Error: Too Many Requests for url: https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=female+news+presenter+smiling+sign+off+studio+filetype%3Avideo&gsrnamespace=6&gsrlimit=10&prop=imageinfo&iiprop=url%7Cextmetadata
-Commons video search warning [female presenter smiling sign off studio]: 429 Client Error: Too Many Requests for url: https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=female+presenter+smiling+sign+off+studio+filetype%3Avideo&gsrnamespace=6&gsrlimit=10&prop=imageinfo&iiprop=url%7Cextmetadata
-Photo search warning [female news presenter smiling sign off studio]: 429 Client Error: Too Many Requests for url: https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=female+news+presenter+smiling+sign+off+studio+filetype%3Abitmap&gsrnamespace=6&gsrlimit=12&prop=imageinfo&iiprop=url%7Cextmetadata&iiurlwidth=1600
-PHOTO OK: news event photography | CC BY 4.0 | Tournasol7 | https://commons.wikimedia.org/
-Commons audio search warning [news ambience sound effect]: 429 Client Error: Too Many Requests for url: https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=news+ambience+sound+effect+filetype%3Aaudio&gsrnamespace=6&gsrlimit=10&prop=imageinfo&iiprop=url%7Cextmetadata
-Commons audio search warning [ambience]: 429 Client Error: Too Many Requests for url: https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=ambience+filetype%3Aaudio&gsrnamespace=6&gsrlimit=10&prop=imageinfo&iiprop=url%7Cextmetadata
-Commons audio search warning [news ambience sound effect]: 429 Client Error: Too Many Requests for url: https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=news+ambience+sound+effect+filetype%3Aaudio&gsrnamespace=6&gsrlimit=10&prop=imageinfo&iiprop=url%7Cextmetadata
-Commons audio search warning [ambience]: 429 Client Error: Too Many Requests for url: https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=ambience+filetype%3Aaudio&gsrnamespace=6&gsrlimit=10&prop=imageinfo&iiprop=url%7Cextmetadata
-Commons audio search warning [news ambience sound effect]: 429 Client Error: Too Many Requests for url: https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=news+ambience+sound+effect+filetype%3Aaudio&gsrnamespace=6&gsrlimit=10&prop=imageinfo&iiprop=url%7Cextmetadata
-Commons audio search warning [ambience]: 429 Client Error: Too Many Requests for url: https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=ambience+filetype%3Aaudio&gsrnamespace=6&gsrlimit=10&prop=imageinfo&iiprop=url%7Cextmetadata
-Commons audio search warning [news ambience sound effect]: 429 Client Error: Too Many Requests for url: https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=news+ambience+sound+effect+filetype%3Aaudio&gsrnamespace=6&gsrlimit=10&prop=imageinfo&iiprop=url%7Cextmetadata
-Commons audio search warning [ambience]: 429 Client Error: Too Many Requests for url: https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=ambience+filetype%3Aaudio&gsrnamespace=6&gsrlimit=10&prop=imageinfo&iiprop=url%7Cextmetadata
-Commons audio search warning [news ambience sound effect]: 429 Client Error: Too Many Requests for url: https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=news+ambience+sound+effect+filetype%3Aaudio&gsrnamespace=6&gsrlimit=10&prop=imageinfo&iiprop=url%7Cextmetadata
-Commons audio search warning [ambience]: 429 Client Error: Too Many Requests for url: https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=ambience+filetype%3Aaudio&gsrnamespace=6&gsrlimit=10&prop=imageinfo&iiprop=url%7Cextmetadata
-Commons audio search warning [news ambience sound effect]: 429 Client Error: Too Many Requests for url: https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=news+ambience+sound+effect+filetype%3Aaudio&gsrnamespace=6&gsrlimit=10&prop=imageinfo&iiprop=url%7Cextmetadata
-Commons audio search warning [ambience]: 429 Client Error: Too Many Requests for url: https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=ambience+filetype%3Aaudio&gsrnamespace=6&gsrlimit=10&prop=imageinfo&iiprop=url%7Cextmetadata
-Commons audio search warning [news ambience sound effect]: 429 Client Error: Too Many Requests for url: https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=news+ambience+sound+effect+filetype%3Aaudio&gsrnamespace=6&gsrlimit=10&prop=imageinfo&iiprop=url%7Cextmetadata
-Commons audio search warning [ambience]: 429 Client Error: Too Many Requests for url: https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=ambience+filetype%3Aaudio&gsrnamespace=6&gsrlimit=10&prop=imageinfo&iiprop=url%7Cextmetadata
-Commons audio search warning [news ambience sound effect]: 429 Client Error: Too Many Requests for url: https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=news+ambience+sound+effect+filetype%3Aaudio&gsrnamespace=6&gsrlimit=10&prop=imageinfo&iiprop=url%7Cextmetadata
-Commons audio search warning [ambience]: 429 Client Error: Too Many Requests for url: https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=ambience+filetype%3Aaudio&gsrnamespace=6&gsrlimit=10&prop=imageinfo&iiprop=url%7Cextmetadata
-LOGO WARNING: TrendDuniya_logo.png repo ke root mein nahi mili; watermark skip hua.
-Photo search warning [Year Ender: स्मार्टफोन से लेकर AI रोबोट्स तक, इस साल के 10 बड़े टेक लॉन्च news photography]: 429 Client Error: Too Many Requests for url: https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=Year+Ender%3A+%E0%A4%B8%E0%A5%8D%E0%A4%AE%E0%A4%BE%E0%A4%B0%E0%A5%8D%E0%A4%9F%E0%A4%AB%E0%A5%8B%E0%A4%A8+%E0%A4%B8%E0%A5%87+%E0%A4%B2%E0%A5%87%E0%A4%95%E0%A4%B0+AI+%E0%A4%B0%E0%A5%8B%E0%A4%AC%E0%A5%8B%E0%A4%9F%E0%A5%8D%E0%A4%B8+%E0%A4%A4%E0%A4%95%2C+%E0%A4%87%E0%A4%B8+%E0%A4%B8%E0%A4%BE%E0%A4%B2+%E0%A4%95%E0%A5%87+10+%E0%A4%AC%E0%A4%A1%E0%A4%BC%E0%A5%87+%E0%A4%9F%E0%A5%87%E0%A4%95+%E0%A4%B2%E0%A5%89%E0%A4%A8%E0%A5%8D%E0%A4%9A+news+photography+filetype%3Abitmap&gsrnamespace=6&gsrlimit=12&prop=imageinfo&iiprop=url%7Cextmetadata&iiurlwidth=1600
-PHOTO OK: news event photography | Public domain | Roger Pic | https://commons.wikimedia.org/
-Uploaded short: https://www.youtube.com/watch?v=V666_hHGa60
-Uploaded long: https://www.youtube.com/watch?v=-_VgCSpLJMM
-Thumbnail warning (video upload successful ho sakta hai): <HttpError 403 when requesting https://youtube.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=-_VgCSpLJMM&alt=json&uploadType=media returned "The authenticated user doesn't have permissions to upload and set custom video thumbnails.". Details: "[{'message': "The authenticated user doesn't have permissions to upload and set custom video thumbnails.", 'domain': 'youtube.thumbnail', 'reason': 'forbidden', 'location': 'Authorization', 'locationType': 'header'}]">
-DONE - both videos uploaded
-Short: https://www.youtube.com/watch?v=V666_hHGa60
-Long: https://www.youtube.com/watch?v=-_VgCSpLJMM
+Traceback (most recent call last):
+
+  File "/home/runner/work/trendduniya-ai/trendduniya-ai/main.py", line 648, in <module>
+========== TREND DUNIYA AI ==========
+    main()
+  File "/home/runner/work/trendduniya-ai/trendduniya-ai/main.py", line 605, in main
+    short_video, short_description = process_video(
+                                     ^^^^^^^^^^^^^^
+  File "/home/runner/work/trendduniya-ai/trendduniya-ai/main.py", line 575, in process_video
+    asyncio.run(make_voice(data["narration"], audio))
+                ^^^^^^^^^^
+NameError: name 'make_voice' is not defined
+
+1. Trending topics...
+RSS: Top News
+RSS: Technology & AI
+RSS: Entertainment
+RSS: Sports
+RSS: Education
+RSS: Science & Facts
+Selected: Top News - WhatsApp, इंस्टाग्राम-फेसबुक डाउन, Meta प्लेटफॉर्म्स के इस्तेमाल में यूजर्स को आ रही दिक्कत - Jagran
+2. Gemini scripts...
+Gemini gemini-3.8-flash attempt 1/3
+3. Short video: voice, free visuals, motion, captions...
+
+PROCESS FAILED: name 'make_voice' is not defined
+Process completed with exit code 1.
