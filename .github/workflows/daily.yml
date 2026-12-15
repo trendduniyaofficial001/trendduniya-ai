@@ -3,7 +3,7 @@ name: TrendDuniya Daily AI
 
 on:
   schedule:
-    - cron: '30 3 * * *'
+    - cron: '30 3,7,11,15 * * *'
   workflow_dispatch:
 
 permissions:
