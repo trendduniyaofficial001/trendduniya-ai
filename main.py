@@ -56,6 +56,17 @@ FEEDS = {
 def run_command(command):
     subprocess.run(command, check=True)
 
+def get_latin_font(size):
+    candidates = [
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf",
+    ]
+    for path in candidates:
+        if os.path.exists(path):
+            return ImageFont.truetype(path, size)
+    return ImageFont.load_default()
+
+
 def get_font(size):
     candidates = [
         "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf",
@@ -540,9 +551,10 @@ def create_lowerthird(caption, vertical, filename):
     # News channel header and readable headline lower-third.
     d.rectangle((0, 0, width, int(height * .095)), fill=(4, 8, 18, 220))
     d.rectangle((0, 0, width, max(8, height // 180)), fill=(220, 25, 40, 255))
-    d.text((int(width*.035), int(height*.025)), "TREND DUNIYA", font=small, fill=(255,255,255,255))
+    latin_small = get_latin_font(18 if vertical else 16)
+    d.text((int(width*.035), int(height*.025)), "TREND DUNIYA", font=latin_small, fill=(255,255,255,255))
     d.rectangle((int(width*.70), int(height*.022), int(width*.96), int(height*.078)), fill=(210,20,35,245))
-    d.text((int(width*.72), int(height*.03)), "BREAKING NEWS", font=small, fill=(255,255,255,255))
+    d.text((int(width*.72), int(height*.03)), "BREAKING NEWS", font=latin_small, fill=(255,255,255,255))
     top = int(height * (0.76 if vertical else 0.77))
     d.rectangle((0, top, width, int(height*.925)), fill=(3, 7, 17, 228))
     d.rectangle((0, top, int(width*.24), top + max(9, height//100)), fill=(225, 35, 48, 255))
@@ -556,10 +568,49 @@ def create_lowerthird(caption, vertical, filename):
     overlay.save(filename)
     ticker = Image.new("RGBA", (width * 3, height - int(height*.925)), (190, 15, 30, 255))
     td = ImageDraw.Draw(ticker)
-    ticker_text = "   TREND DUNIYA  •  ताज़ा खबरें  •  सही जानकारी  •  "
+    ticker_text = "   ताज़ा खबरें  •  सही जानकारी  •  देश-दुनिया की बड़ी खबरें  •  "
     for pos in (0, width, width * 2):
         td.text((pos + int(width*.035), int(ticker.height*.12)), ticker_text, font=ticker_font, fill=(255,255,255,255))
     ticker.save(filename.with_name(filename.stem + "_ticker.png"))
+
+
+def create_anchor_overlay(vertical, filename):
+    """Build a fixed presenter picture-in-picture from the selected pink-anchor portrait."""
+    width, height = (1080, 1920) if vertical else (1280, 720)
+    anchor_path = Path("TrendDuniya_anchor.png")
+    if not anchor_path.exists():
+        raise RuntimeError("TrendDuniya_anchor.png missing hai. Pink anchor asset ko main.py ke saath repo root me rakhein.")
+
+    canvas = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    source = Image.open(anchor_path).convert("RGB")
+    panel_w = 430 if vertical else 300
+    panel_h = int(panel_w * source.height / source.width)
+    max_h = 570 if vertical else 390
+    if panel_h > max_h:
+        panel_h = max_h
+        panel_w = int(panel_h * source.width / source.height)
+    source = source.resize((panel_w, panel_h), Image.Resampling.LANCZOS)
+
+    # Rounded dark frame with a red/gold broadcast edge.
+    frame = Image.new("RGBA", (panel_w + 12, panel_h + 12), (8, 12, 22, 235))
+    mask = Image.new("L", frame.size, 0)
+    md = ImageDraw.Draw(mask)
+    md.rounded_rectangle((0, 0, frame.width - 1, frame.height - 1), radius=22, fill=255)
+    photo = Image.new("RGBA", (panel_w, panel_h), (0, 0, 0, 0))
+    photo.paste(source, (0, 0))
+    photo_mask = Image.new("L", photo.size, 0)
+    ImageDraw.Draw(photo_mask).rounded_rectangle((0, 0, panel_w - 1, panel_h - 1), radius=18, fill=255)
+    frame.alpha_composite(photo, (6, 6))
+    frame.putalpha(mask)
+    ImageDraw.Draw(frame).rounded_rectangle((1, 1, frame.width - 2, frame.height - 2), radius=21,
+                                             outline=(235, 45, 55, 255), width=5)
+
+    x = width - frame.width - 24
+    y = int(height * 0.42) if vertical else 58
+    if y + frame.height > int(height * 0.75):
+        y = int(height * 0.75) - frame.height
+    canvas.alpha_composite(frame, (x, max(8, y)))
+    canvas.save(filename)
 
 
 def _normalize_video_clip(source, duration, output, vertical, caption):
@@ -567,24 +618,28 @@ def _normalize_video_clip(source, duration, output, vertical, caption):
     overlay = output.with_name(output.stem + "_lowerthird.png")
     create_lowerthird(caption, vertical, overlay)
     ticker = overlay.with_name(overlay.stem + "_ticker.png")
+    anchor = output.with_name(output.stem + "_anchor.png")
+    create_anchor_overlay(vertical, anchor)
     run_command([
         "ffmpeg", "-y", "-stream_loop", "-1", "-i", str(source), "-i", str(overlay), "-i", str(ticker),
-        "-t", f"{duration:.3f}",
-        "-filter_complex", f"[0:v]scale={size}:force_original_aspect_ratio=increase,crop={size},fps=30[base];[base][1:v]overlay=0:0[tmp];[tmp][2:v]overlay=x='W-mod(t*150\\,W+overlay_w)':y=H-h,format=yuv420p[v]",
+        "-loop", "1", "-i", str(anchor), "-t", f"{duration:.3f}",
+        "-filter_complex", f"[0:v]scale={size}:force_original_aspect_ratio=increase,crop={size},fps=30[base];[base][1:v]overlay=0:0[tmp];[tmp][3:v]overlay=0:0[anchored];[anchored][2:v]overlay=x='W-mod(t*150\\,W+overlay_w)':y=H-h,format=yuv420p[v]",
         "-map", "[v]", "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "24", str(output)
     ])
 
 
 def _normalize_photo_clip(source, duration, output, vertical, caption):
-    """Use the actual downloaded photograph as a still news shot; never draw fake scenes."""
+    """Use the actual downloaded photograph as a still shot with the permanent presenter inset."""
     size = "1080:1920" if vertical else "1280:720"
     overlay = output.with_name(output.stem + "_lowerthird.png")
     create_lowerthird(caption, vertical, overlay)
     ticker = overlay.with_name(overlay.stem + "_ticker.png")
+    anchor = output.with_name(output.stem + "_anchor.png")
+    create_anchor_overlay(vertical, anchor)
     run_command([
         "ffmpeg", "-y", "-loop", "1", "-framerate", "30", "-i", str(source), "-i", str(overlay), "-i", str(ticker),
-        "-t", f"{duration:.3f}",
-        "-filter_complex", f"[0:v]scale={size}:force_original_aspect_ratio=increase,crop={size},setsar=1[base];[base][1:v]overlay=0:0[tmp];[tmp][2:v]overlay=x='W-mod(t*150\\,W+overlay_w)':y=H-h,format=yuv420p[v]",
+        "-loop", "1", "-i", str(anchor), "-t", f"{duration:.3f}",
+        "-filter_complex", f"[0:v]scale={size}:force_original_aspect_ratio=increase,crop={size},setsar=1[base];[base][1:v]overlay=0:0[tmp];[tmp][3:v]overlay=0:0[anchored];[anchored][2:v]overlay=x='W-mod(t*150\\,W+overlay_w)':y=H-h,format=yuv420p[v]",
         "-map", "[v]", "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "24", "-r", "30", str(output)
     ])
 
@@ -773,18 +828,25 @@ def main():
     with open(BASE / f"scripts_{today}.json", "w", encoding="utf-8") as f:
         json.dump(scripts, f, ensure_ascii=False, indent=2)
 
-    print("3. Short video: voice, free visuals, motion, captions...")
+    print("3. Short video: Hindi voice, topic visuals, pink presenter inset, captions...")
     short_video, short_description = process_video(
         "short", scripts["short"], today, selected["title"], source_links, True
     )
 
-    print("4. Long video: voice, free visuals, motion, captions...")
+    print("4. Long video: Hindi voice, topic visuals, pink presenter inset, captions...")
     long_video, long_description = process_video(
         "long", scripts["long"], today, selected["title"], source_links, False
     )
 
     thumbnail = BASE / f"thumbnail_{today}.jpg"
     make_thumbnail(scripts["long"]["title"], thumbnail)
+
+    upload_enabled = os.getenv("UPLOAD_ENABLED", "true").strip().lower() in ("1", "true", "yes", "on")
+    if not upload_enabled:
+        print("UPLOAD_ENABLED=false: both videos rendered; YouTube upload intentionally skipped.")
+        print("Short file:", short_video)
+        print("Long file:", long_video)
+        return
 
     print("5. Connecting YouTube...")
     youtube = youtube_login()
