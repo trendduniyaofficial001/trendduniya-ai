@@ -296,20 +296,237 @@ def find_commons_media(search_term, index):
     return None
 
 
+def _allowed_openverse_license(item):
+    lic = str(item.get("license", "")).lower().replace("-", "").replace("_", "")
+    # Openverse metadata is not a legal guarantee; accept only common commercial-friendly licences.
+    return lic in {"cc0", "pdm", "by", "by sa", "bysa"} or lic == "bysa"
+
+
+def find_openverse_image(search_term, index):
+    """Anonymous Openverse fallback for real photos; no API key required."""
+    if not search_term:
+        return None
+    try:
+        response = SESSION.get(
+            "https://api.openverse.org/v1/images/",
+            params={"q": search_term, "page_size": 20, "license": "cc0,by,by-sa,pdm", "mature": "false"},
+            timeout=35,
+        )
+        response.raise_for_status()
+        results = response.json().get("results", [])
+        for item in results:
+            if not _allowed_openverse_license(item):
+                continue
+            url = item.get("url") or ""
+            if not url.startswith("https://"):
+                continue
+            ext = "." + str(item.get("filetype") or "jpg").lower().lstrip(".")
+            if ext not in IMAGE_EXTENSIONS:
+                ext = ".jpg"
+            target = ASSETS / f"openverse_image_{index}{ext}"
+            try:
+                with SESSION.get(url, stream=True, timeout=(20, 90)) as r:
+                    r.raise_for_status()
+                    size = 0
+                    with target.open("wb") as f:
+                        for chunk in r.iter_content(1024 * 256):
+                            if chunk:
+                                size += len(chunk)
+                                if size > 30 * 1024 * 1024:
+                                    raise RuntimeError("Openverse image exceeded 30 MB limit")
+                                f.write(chunk)
+                if not target.exists() or target.stat().st_size < 5000:
+                    target.unlink(missing_ok=True)
+                    continue
+            except Exception:
+                target.unlink(missing_ok=True)
+                continue
+            title = _plain_meta(item.get("title"), "Openverse image")
+            creator = _plain_meta(item.get("creator"), "Author not listed")
+            license_name = str(item.get("license", "unknown"))
+            license_url = str(item.get("license_url", ""))
+            page_url = str(item.get("foreign_landing_url") or item.get("detail_url") or "https://openverse.org/")
+            credit = f"{title} — {creator} — {license_name} {license_url} — {page_url} (Openverse)"
+            print(f"Openverse image found: {title} ({license_name})")
+            return {"path": target, "kind": "image", "credit": credit, "source_page": page_url}
+    except Exception as exc:
+        print("Openverse image search failed:", str(exc)[:180])
+    return None
+
+
+
+def _download_media(url, target, max_mb=100):
+    if not url or not str(url).startswith('https://'):
+        return False
+    try:
+        with SESSION.get(url, stream=True, timeout=(20, 120)) as r:
+            r.raise_for_status()
+            size = 0
+            with target.open('wb') as f:
+                for chunk in r.iter_content(1024 * 512):
+                    if chunk:
+                        size += len(chunk)
+                        if size > max_mb * 1024 * 1024:
+                            raise RuntimeError('media too large')
+                        f.write(chunk)
+        if target.exists() and target.stat().st_size >= 5000:
+            return True
+    except Exception:
+        pass
+    target.unlink(missing_ok=True)
+    return False
+
+
+def find_pexels_media(search_term, index):
+    key = os.getenv('PEXELS_API_KEY', '').strip()
+    if not key or not search_term:
+        return None
+    headers = {'Authorization': key}
+    for kind, endpoint in [('video', 'https://api.pexels.com/videos/search'), ('image', 'https://api.pexels.com/v1/search')]:
+        try:
+            r = SESSION.get(endpoint, headers=headers, params={'query': search_term, 'per_page': 12}, timeout=30)
+            r.raise_for_status(); data = r.json()
+            results = data.get('videos' if kind == 'video' else 'photos', [])
+            for item in results:
+                if kind == 'video':
+                    files = sorted(item.get('video_files', []), key=lambda x: (x.get('width', 0), x.get('height', 0)), reverse=True)
+                    url = next((x.get('link') for x in files if x.get('link')), '')
+                    ext = '.mp4'
+                else:
+                    url = (item.get('src') or {}).get('large2x') or (item.get('src') or {}).get('large') or ''
+                    ext = '.jpg'
+                target = ASSETS / f'pexels_{kind}_{index}{ext}'
+                if _download_media(url, target, 100):
+                    page = item.get('url', 'https://www.pexels.com/')
+                    creator = item.get('user', {}).get('name', 'Pexels contributor') if kind == 'video' else item.get('photographer', 'Pexels contributor')
+                    return {'path': target, 'kind': kind, 'credit': f'{creator} — Pexels free media — {page}', 'source_page': page}
+        except Exception as exc:
+            print('Pexels search failed:', str(exc)[:140])
+    return None
+
+
+def find_pixabay_media(search_term, index):
+    key = os.getenv('PIXABAY_API_KEY', '').strip()
+    if not key or not search_term:
+        return None
+    for kind, endpoint in [('video', 'https://pixabay.com/api/videos/'), ('image', 'https://pixabay.com/api/')]:
+        try:
+            params = {'key': key, 'q': search_term, 'per_page': 20, 'safesearch': 'true'}
+            r = SESSION.get(endpoint, params=params, timeout=30); r.raise_for_status()
+            for item in r.json().get('hits', []):
+                if kind == 'video':
+                    variants = item.get('videos', {})
+                    v = variants.get('large') or variants.get('medium') or variants.get('small') or {}
+                    url = v.get('url', ''); ext = '.mp4'
+                else:
+                    url = item.get('largeImageURL') or item.get('webformatURL', ''); ext = '.jpg'
+                target = ASSETS / f'pixabay_{kind}_{index}{ext}'
+                if _download_media(url, target, 100):
+                    page = item.get('pageURL', 'https://pixabay.com/')
+                    return {'path': target, 'kind': kind, 'credit': f"Pixabay contributor — Pixabay Content License — {page}", 'source_page': page}
+        except Exception as exc:
+            print('Pixabay search failed:', str(exc)[:140])
+    return None
+
+
+def find_nasa_media(search_term, index):
+    if not search_term:
+        return None
+    try:
+        r = SESSION.get('https://images-api.nasa.gov/search', params={'q': search_term, 'media_type': 'image,video'}, timeout=30)
+        r.raise_for_status()
+        for item in r.json().get('collection', {}).get('items', [])[:15]:
+            data = (item.get('data') or [{}])[0]
+            media_type = data.get('media_type')
+            if media_type not in ('image', 'video'):
+                continue
+            href = item.get('href', '')
+            if not href:
+                continue
+            assets_r = SESSION.get(href, timeout=25); assets_r.raise_for_status()
+            assets = assets_r.json()
+            url = next((u for u in assets if str(u).lower().split('?')[0].endswith(('.mp4', '.jpg', '.jpeg', '.png'))), '')
+            if not url:
+                continue
+            ext = Path(url.split('?')[0]).suffix.lower()
+            target = ASSETS / f'nasa_{media_type}_{index}{ext}'
+            if _download_media(url, target, 100):
+                page = data.get('nasa_id') and f"https://images.nasa.gov/details/{data['nasa_id']}" or href
+                credit = f"NASA — {data.get('title', 'NASA media')} — {page} (NASA media; check item-specific restrictions/third-party credits)"
+                return {'path': target, 'kind': media_type, 'credit': credit, 'source_page': page}
+    except Exception as exc:
+        print('NASA search failed:', str(exc)[:140])
+    return None
+
+
+def find_archive_media(search_term, index):
+    """Internet Archive: only accept records explicitly marked public domain or CC reuse."""
+    if not search_term:
+        return None
+    try:
+        r = SESSION.get('https://archive.org/advancedsearch.php', params={
+            'q': f'({search_term}) AND mediatype:movies AND (licenseurl:*creativecommons.org* OR licenseurl:*publicdomain*)',
+            'fl[]': ['identifier', 'title', 'creator', 'licenseurl'], 'rows': 12, 'output': 'json'
+        }, timeout=35)
+        r.raise_for_status()
+        docs = r.json().get('response', {}).get('docs', [])
+        for doc in docs:
+            ident = doc.get('identifier')
+            if not ident:
+                continue
+            md = SESSION.get(f'https://archive.org/metadata/{quote(ident)}', timeout=30)
+            md.raise_for_status()
+            files = md.json().get('files', [])
+            fobj = next((x for x in files if str(x.get('name','')).lower().endswith(('.mp4','.webm','.ogv','.jpg','.jpeg','.png')) and int(x.get('size') or 0) < 100*1024*1024), None)
+            if not fobj:
+                continue
+            name = fobj['name']; ext = Path(name).suffix.lower(); kind = 'video' if ext in VIDEO_EXTENSIONS else 'image'
+            license_url = str(doc.get('licenseurl') or '')
+            if not any(x in license_url.lower() for x in ('creativecommons.org/publicdomain', 'creativecommons.org/licenses/by', 'creativecommons.org/licenses/by-sa')):
+                continue
+            url = f'https://archive.org/download/{quote(ident)}/{quote(name)}'
+            target = ASSETS / f'archive_{kind}_{index}{ext}'
+            if _download_media(url, target, 100):
+                page = f'https://archive.org/details/{ident}'
+                return {'path': target, 'kind': kind, 'credit': f"{doc.get('title', ident)} — {doc.get('creator', 'Creator not listed')} — {license_url} — {page}", 'source_page': page}
+    except Exception as exc:
+        print('Internet Archive search failed:', str(exc)[:140])
+    return None
+
+
 def collect_scene_videos(scenes, fallback_topic):
     items, credits = [], []
+    providers = (
+        ('Wikimedia Commons', find_commons_media),
+        ('Internet Archive', find_archive_media),
+        ('NASA Image and Video Library', find_nasa_media),
+        ('Pexels', find_pexels_media),
+        ('Pixabay', find_pixabay_media),
+        ('Openverse', find_openverse_image),
+    )
     for i, scene in enumerate(scenes):
-        term = str(scene.get("visual_search", "")).strip()
-        caption = str(scene.get("caption", "")).strip()
-        # Search the actual scene first; only append the overall story as context.
-        search_term = " ".join(x for x in (term, caption, fallback_topic) if x)
-        item = find_commons_media(search_term, i)
+        term = str(scene.get('visual_search', '')).strip()
+        caption = str(scene.get('caption', '')).strip()
+        candidates = []
+        for q in (term, caption, fallback_topic):
+            q = str(q or '').strip()
+            if q and q not in candidates:
+                candidates.append(q)
+        item = None
+        for candidate in candidates:
+            for provider_name, search_fn in providers:
+                item = search_fn(candidate, i)
+                if item:
+                    print(f'Scene {i+1}: media found from {provider_name}')
+                    break
+            if item:
+                break
         items.append(item)
         if item:
-            credits.append(item["credit"])
-            print(f"Scene {i+1}: real Commons {item['kind']} — {search_term[:100]}")
+            credits.append(item['credit'])
+            print(f"Scene {i+1}: real {item['kind']} found — {item['source_page']}")
         else:
-            print(f"Scene {i+1}: NO licensed real footage/photo found — scene will not be fabricated")
+            print(f'Scene {i+1}: no verified reusable media found from configured sources')
     return items, credits
 
 
@@ -353,7 +570,7 @@ def _normalize_video_clip(source, duration, output, vertical, caption):
     run_command([
         "ffmpeg", "-y", "-stream_loop", "-1", "-i", str(source), "-i", str(overlay), "-i", str(ticker),
         "-t", f"{duration:.3f}",
-        "-filter_complex", f"[0:v]scale={size}:force_original_aspect_ratio=increase,crop={size},fps=30[base];[base][1:v]overlay=0:0[tmp];[tmp][2:v]overlay=x='W-mod(t*150\,W+overlay_w)':y=H-h,format=yuv420p[v]",
+        "-filter_complex", f"[0:v]scale={size}:force_original_aspect_ratio=increase,crop={size},fps=30[base];[base][1:v]overlay=0:0[tmp];[tmp][2:v]overlay=x='W-mod(t*150\\,W+overlay_w)':y=H-h,format=yuv420p[v]",
         "-map", "[v]", "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "24", str(output)
     ])
 
@@ -367,7 +584,7 @@ def _normalize_photo_clip(source, duration, output, vertical, caption):
     run_command([
         "ffmpeg", "-y", "-loop", "1", "-framerate", "30", "-i", str(source), "-i", str(overlay), "-i", str(ticker),
         "-t", f"{duration:.3f}",
-        "-filter_complex", f"[0:v]scale={size}:force_original_aspect_ratio=increase,crop={size},setsar=1[base];[base][1:v]overlay=0:0[tmp];[tmp][2:v]overlay=x='W-mod(t*150\,W+overlay_w)':y=H-h,format=yuv420p[v]",
+        "-filter_complex", f"[0:v]scale={size}:force_original_aspect_ratio=increase,crop={size},setsar=1[base];[base][1:v]overlay=0:0[tmp];[tmp][2:v]overlay=x='W-mod(t*150\\,W+overlay_w)':y=H-h,format=yuv420p[v]",
         "-map", "[v]", "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "24", "-r", "30", str(output)
     ])
 
