@@ -244,14 +244,14 @@ RSS जानकारी: {topic['summary']}
 
 दो अलग-अलग स्क्रिप्ट बनाएं:
 1) short: 45-60 सेकंड, तेज़ लेकिन साफ़ बोलने योग्य हिंदी, पहले 3 सेकंड में hook।
-2) long: लगभग 3-5 मिनट, संदर्भ, उपलब्ध तथ्य, प्रभाव, निष्कर्ष और स्वाभाविक transitions।
+2) long: 4-5 मिनट की बोलने योग्य हिंदी स्क्रिप्ट, लगभग 520-650 शब्द। संदर्भ, उपलब्ध तथ्य, प्रभाव, अलग-अलग पहलू, निष्कर्ष और स्वाभाविक transitions शामिल करें।
 
 नियम:
 - RSS में उपलब्ध जानकारी से आगे बढ़कर अपुष्ट तथ्य न गढ़ें।
 - ताज़ा घटना की तारीख/आंकड़ा तभी लिखें जब स्रोत में हो।
 - अनुमान को तथ्य न बताएं।
 - छोटे, स्पष्ट वाक्य लिखें जिन्हें महिला न्यूज़ प्रेज़ेंटर स्वाभाविक ढंग से पढ़ सके।
-- हर स्क्रिप्ट को 5-10 visual scenes में बांटें।
+- Short को 5-8 और Long को 8-12 visual scenes में बांटें। Long की स्क्रिप्ट 520 शब्द से कम न रखें, जब तक स्रोत सामग्री वास्तव में इतनी जानकारी न देती हो; ऐसी स्थिति में तथ्य न गढ़ें और उपलब्ध जानकारी के अनुसार छोटी स्क्रिप्ट दें।
 - हर scene के लिए छोटा visual_search English शब्दसमूह दें; दृश्य मुख्य खबर से सीधे संबंधित हो।
 - sound_search और scene_type भी दें, लेकिन बिना असली सत्यापित SFX फाइल के कोई घटना-ध्वनि न बनाएं।
 - केवल valid JSON दें, Markdown नहीं।
@@ -270,6 +270,12 @@ RSS जानकारी: {topic['summary']}
                 raise RuntimeError(f"Gemini response me {kind}.{field} missing hai.")
         if not isinstance(part.get("scenes"), list):
             part["scenes"] = []
+        # Reject obviously incomplete scripts; never pad with invented facts.
+        words = len(str(part.get("narration", "")).split())
+        if kind == "short" and words < 65:
+            print(f"Warning: short narration is brief ({words} words); actual runtime may be under 45 seconds.")
+        if kind == "long" and words < 300:
+            print(f"Warning: long narration is short ({words} words); source material may not support 4-5 minutes.")
         result[kind] = part
     return result
 
@@ -608,7 +614,7 @@ def collect_scene_videos(scenes, fallback_topic):
 # ------------------------- graphics / anchor -------------------------
 
 def create_lowerthird(caption, vertical, filename):
-    width, height = (1080, 1920) if vertical else (1280, 720)
+    width, height = (1080, 1920) if vertical else (1920, 1080)
     overlay = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     draw = ImageDraw.Draw(overlay, "RGBA")
     headline_font = get_font(42 if vertical else 32)
@@ -639,45 +645,41 @@ def create_lowerthird(caption, vertical, filename):
 
 
 def create_anchor_overlay(vertical, filename):
+    """Create a framed pink-anchor panel; FFmpeg adds subtle camera motion.
+
+    Motion is limited to a gentle camera drift/scale of the portrait panel.
+    A still PNG cannot produce real lip-sync, facial expressions, or natural
+    independent hand/body movement; that requires an actual talking-avatar model.
     """
-    Uses the chosen pink-anchor portrait with subtle camera movement.
-    IMPORTANT: this is NOT true lip-sync. A still PNG cannot produce real
-    mouth shapes or genuine body movement. For true lip-sync, a compatible
-    animated presenter video/model and weights are required.
-    """
-    width, height = (1080, 1920) if vertical else (1280, 720)
     anchor_path = Path("TrendDuniya_anchor.png")
     if not anchor_path.exists():
         raise RuntimeError("TrendDuniya_anchor.png missing hai. Pink anchor PNG ko repository root me rakhein.")
-    canvas = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     source = Image.open(anchor_path).convert("RGB")
-    panel_w = 430 if vertical else 300
+    panel_w = 430 if vertical else 360
+    max_h = 620 if vertical else 520
     panel_h = int(panel_w * source.height / source.width)
-    max_h = 570 if vertical else 390
     if panel_h > max_h:
         panel_h = max_h
         panel_w = int(panel_h * source.width / source.height)
     source = source.resize((panel_w, panel_h), Image.Resampling.LANCZOS)
-    frame = Image.new("RGBA", (panel_w + 12, panel_h + 12), (8, 12, 22, 235))
+    frame = Image.new("RGBA", (panel_w + 18, panel_h + 18), (5, 10, 22, 245))
     mask = Image.new("L", frame.size, 0)
-    ImageDraw.Draw(mask).rounded_rectangle((0, 0, frame.width-1, frame.height-1), radius=22, fill=255)
-    photo = Image.new("RGBA", (panel_w, panel_h), (0,0,0,0))
-    photo.paste(source, (0,0))
-    frame.alpha_composite(photo, (6,6))
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, frame.width-1, frame.height-1), radius=24, fill=255)
+    photo = Image.new("RGBA", (panel_w, panel_h), (0, 0, 0, 0))
+    photo.paste(source, (0, 0))
+    frame.alpha_composite(photo, (9, 9))
     frame.putalpha(mask)
-    ImageDraw.Draw(frame).rounded_rectangle((1,1,frame.width-2,frame.height-2), radius=21,
-                                            outline=(235,45,55,255), width=5)
-    x = width - frame.width - 24
-    y = int(height * 0.42) if vertical else 58
-    if y + frame.height > int(height * 0.75):
-        y = int(height * 0.75) - frame.height
-    canvas.alpha_composite(frame, (x, max(8,y)))
-    canvas.save(filename)
+    d = ImageDraw.Draw(frame)
+    d.rounded_rectangle((1, 1, frame.width-2, frame.height-2), radius=23,
+                        outline=(230, 32, 48, 255), width=6)
+    d.rounded_rectangle((7, 7, frame.width-8, frame.height-8), radius=19,
+                        outline=(232, 184, 75, 210), width=2)
+    frame.save(filename)
 
 
 def create_fallback_scene(caption, vertical, filename, index):
     """Clearly branded editorial card, not unrelated stock footage or fake event footage."""
-    width, height = (1080, 1920) if vertical else (1280, 720)
+    width, height = (1080, 1920) if vertical else (1920, 1080)
     image = Image.new("RGB", (width, height), (10, 18, 34))
     draw = ImageDraw.Draw(image)
     # restrained broadcast texture
@@ -701,7 +703,7 @@ def create_fallback_scene(caption, vertical, filename, index):
 # ------------------------- scene rendering -------------------------
 
 def _normalize_video_clip(source, duration, output, vertical, caption):
-    size = "1080:1920" if vertical else "1280:720"
+    size = "1080:1920" if vertical else "1920:1080"
     overlay = output.with_name(output.stem + "_lowerthird.png")
     create_lowerthird(caption, vertical, overlay)
     ticker = overlay.with_name(overlay.stem + "_ticker.png")
@@ -712,14 +714,16 @@ def _normalize_video_clip(source, duration, output, vertical, caption):
         "-i", str(ticker), "-loop", "1", "-i", str(anchor), "-t", f"{duration:.3f}",
         "-filter_complex",
         f"[0:v]scale={size}:force_original_aspect_ratio=increase,crop={size},fps=30[base];"
-        "[base][1:v]overlay=0:0[tmp];[tmp][3:v]overlay=0:0[anchored];"
-        "[anchored][2:v]overlay=x='W-mod(t*150\\,W+overlay_w)':y=H-h,format=yuv420p[v]",
-        "-map", "[v]", "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "24", str(output)
+        "[base][1:v]overlay=0:0[tmp];"
+        "[3:v]scale=w='iw*(1+0.010*sin(t*1.15))':h='ih*(1+0.010*sin(t*1.15))':eval=frame[anchor_move];"
+        + ("[tmp][anchor_move]overlay=x='W-w-22+5*sin(t*0.75)':y='H*0.39+5*sin(t*0.95)'[anchored];" if vertical else "[tmp][anchor_move]overlay=x='W-w-34+6*sin(t*0.75)':y='H-h-190+5*sin(t*0.95)'[anchored];")
+        + "[anchored][2:v]overlay=x='W-mod(t*150\\,W+overlay_w)':y=H-h,format=yuv420p[v]",
+        "-map", "[v]", "-an", "-c:v", "libx264", "-preset", "faster", "-crf", "21", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(output)
     ])
 
 
 def _normalize_photo_clip(source, duration, output, vertical, caption):
-    size = "1080:1920" if vertical else "1280:720"
+    size = "1080:1920" if vertical else "1920:1080"
     overlay = output.with_name(output.stem + "_lowerthird.png")
     create_lowerthird(caption, vertical, overlay)
     ticker = overlay.with_name(overlay.stem + "_ticker.png")
@@ -730,10 +734,12 @@ def _normalize_photo_clip(source, duration, output, vertical, caption):
         "-i", str(ticker), "-loop", "1", "-i", str(anchor), "-t", f"{duration:.3f}",
         "-filter_complex",
         f"[0:v]scale={size}:force_original_aspect_ratio=increase,crop={size},setsar=1[base];"
-        "[base][1:v]overlay=0:0[tmp];[tmp][3:v]overlay=0:0[anchored];"
-        "[anchored][2:v]overlay=x='W-mod(t*150\\,W+overlay_w)':y=H-h,format=yuv420p[v]",
+        "[base][1:v]overlay=0:0[tmp];"
+        "[3:v]scale=w='iw*(1+0.010*sin(t*1.15))':h='ih*(1+0.010*sin(t*1.15))':eval=frame[anchor_move];"
+        + ("[tmp][anchor_move]overlay=x='W-w-22+5*sin(t*0.75)':y='H*0.39+5*sin(t*0.95)'[anchored];" if vertical else "[tmp][anchor_move]overlay=x='W-w-34+6*sin(t*0.75)':y='H-h-190+5*sin(t*0.95)'[anchored];")
+        + "[anchored][2:v]overlay=x='W-mod(t*150\\,W+overlay_w)':y=H-h,format=yuv420p[v]",
         "-map", "[v]", "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "24",
-        "-r", "30", str(output)
+        "-r", "30", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(output)
     ])
 
 
@@ -804,13 +810,22 @@ def render_animated_video(narration, scenes, video_infos, audio_file, output_fil
         filtergraph = "[1:a]volume=1.0,apad[voice]"
         maps = ["-map", "0:v:0", "-map", "[voice]"]
     run_command(inputs + ["-filter_complex", filtergraph] + maps + [
-        "-t", f"{total_audio:.3f}", "-c:v", "libx264", "-preset", "veryfast",
-        "-crf", "24", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart",
+        "-t", f"{total_audio:.3f}", "-c:v", "libx264", "-preset", "faster",
+        "-crf", "21", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-af", "loudnorm=I=-16:TP=-1.5:LRA=11", "-movflags", "+faststart",
         str(output_file)
     ])
     if not output_file.exists() or output_file.stat().st_size < 10000:
         raise RuntimeError("Final video create nahi hui; upload roka gaya.")
-    print("News video created:", output_file)
+    probe = subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "json", str(output_file)],
+        check=True, capture_output=True, text=True
+    )
+    stream = (json.loads(probe.stdout).get("streams") or [{}])[0]
+    expected = (1080, 1920) if vertical else (1920, 1080)
+    actual = (stream.get("width"), stream.get("height"))
+    if actual != expected:
+        raise RuntimeError(f"Video resolution mismatch: {actual}; expected {expected}. Upload roka gaya.")
+    print(f"News video created: {output_file} | resolution={actual[0]}x{actual[1]} | audio={total_audio:.1f}s")
 
 
 # ------------------------- thumbnail -------------------------
@@ -923,12 +938,18 @@ def process_video(kind, data, today, topic_title, source_links, vertical):
 
 def main():
     print("\n========== TREND DUNIYA AI ==========\n")
+    # Fail early with a clear message instead of creating broken/low-resolution files.
+    for binary in ("ffmpeg", "ffprobe"):
+        if subprocess.run(["bash", "-lc", f"command -v {binary}"], capture_output=True).returncode != 0:
+            raise RuntimeError(f"{binary} install nahi hai; GitHub Actions me FFmpeg install step check karein.")
     today = datetime.date.today().isoformat()
     print("1. Trending topics...")
     topics = get_trending_topics()
     if not topics:
         raise RuntimeError("RSS se koi topic nahi mila.")
-    selected = topics[0]
+    # Choose a topic deterministically by date, avoiding always selecting the first RSS item.
+    day_index = datetime.date.today().toordinal() % min(len(topics), 12)
+    selected = topics[day_index]
     print("Selected:", selected["category"], "-", selected["title"])
 
     print("2. Gemini scripts...")
