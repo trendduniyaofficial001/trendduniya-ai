@@ -67,7 +67,18 @@ FEEDS = {
 # ------------------------- utilities -------------------------
 
 def run_command(command):
-    subprocess.run(command, check=True)
+    """Run FFmpeg and print its real diagnostic if a command fails."""
+    result = subprocess.run(command, text=True, capture_output=True)
+    if result.returncode != 0:
+        if result.stdout:
+            print("COMMAND STDOUT:\n" + result.stdout[-12000:])
+        if result.stderr:
+            print("COMMAND STDERR (last 12000 chars):\n" + result.stderr[-12000:])
+        raise subprocess.CalledProcessError(
+            result.returncode, command, output=result.stdout, stderr=result.stderr
+        )
+    if result.stderr and ("error" in result.stderr.lower() or "warning" in result.stderr.lower()):
+        print(result.stderr[-3000:])
 
 
 def get_latin_font(size):
@@ -802,17 +813,21 @@ def render_animated_video(narration, scenes, video_infos, audio_file, output_fil
 
     logo = Path("TrendDuniya_logo.png")
     inputs = ["ffmpeg", "-y", "-i", str(silent_video), "-i", str(audio_file)]
+    # Apply loudness normalization inside the complex audio graph. Do not add
+    # a separate -af here: FFmpeg rejects a second simple audio filter on the
+    # same stream after it has already been processed by -filter_complex.
+    audio_graph = "[1:a]volume=1.0,apad,loudnorm=I=-16:TP=-1.5:LRA=11[voice]"
     if logo.exists():
         inputs += ["-i", str(logo)]
-        filtergraph = "[1:a]volume=1.0,apad[voice];[2:v]scale=105:-1[logo];[0:v][logo]overlay=W-w-24:24:format=auto[v]"
+        filtergraph = audio_graph + ";[2:v]scale=105:-1[logo];[0:v][logo]overlay=W-w-24:24:format=auto[v]"
         maps = ["-map", "[v]", "-map", "[voice]"]
     else:
-        filtergraph = "[1:a]volume=1.0,apad[voice]"
+        filtergraph = audio_graph
         maps = ["-map", "0:v:0", "-map", "[voice]"]
     run_command(inputs + ["-filter_complex", filtergraph] + maps + [
         "-t", f"{total_audio:.3f}", "-c:v", "libx264", "-preset", "faster",
-        "-crf", "21", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-af", "loudnorm=I=-16:TP=-1.5:LRA=11", "-movflags", "+faststart",
-        str(output_file)
+        "-crf", "21", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
+        "-movflags", "+faststart", str(output_file)
     ])
     if not output_file.exists() or output_file.stat().st_size < 10000:
         raise RuntimeError("Final video create nahi hui; upload roka gaya.")
