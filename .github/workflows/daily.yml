@@ -11,7 +11,8 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
 
     steps:
       - name: Checkout project
@@ -21,27 +22,58 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Remove blocked Microsoft apt repository
+        shell: bash
+        run: |
+          set -e
+          while IFS= read -r -d '' file; do
+            if sudo grep -q "packages.microsoft.com" "$file"; then
+              echo "Removing blocked repository file: $file"
+              sudo rm -f "$file"
+            fi
+          done < <(
+            sudo find /etc/apt/sources.list.d \
+              -type f \( -name "*.list" -o -name "*.sources" \) \
+              -print0
+          )
+
+          if [ -f /etc/apt/sources.list ]; then
+            sudo sed -i '\|packages.microsoft.com|d' /etc/apt/sources.list
+          fi
 
       - name: Install FFmpeg and Hindi Fonts
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg fonts-noto-core
+          sudo apt-get install -y --no-install-recommends \
+            ffmpeg \
+            fonts-noto-core
+          ffmpeg -version
 
-      - name: Install packages
-        run: pip install -r requirements.txt
+      - name: Install Python packages
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
 
       - name: Setup YouTube credentials
         env:
           CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET_JSON }}
           TOKEN: ${{ secrets.YOUTUBE_TOKEN_JSON }}
         run: |
+          test -n "$CLIENT_SECRET" || (echo "Missing YOUTUBE_CLIENT_SECRET_JSON secret" && exit 1)
+          test -n "$TOKEN" || (echo "Missing YOUTUBE_TOKEN_JSON secret" && exit 1)
           printf '%s' "$CLIENT_SECRET" > client_secret.json
           printf '%s' "$TOKEN" > token.json
+          chmod 600 client_secret.json token.json
 
       - name: Start TrendDuniya AI
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-        run: python main.py
+        run: |
+          test -n "$GEMINI_API_KEY" || (echo "Missing GEMINI_API_KEY secret" && exit 1)
+          python main.py
 
       - name: Save Generated Videos
         if: always()
