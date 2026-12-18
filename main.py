@@ -23,7 +23,7 @@ from googleapiclient.http import MediaFileUpload
 
 
 # =========================================================
-# TREND DUNIYA - FREE AUTOMATED HINDI NEWS VIDEO SYSTEM
+# TREND DUNIYA - FREE AUTOMATED HINDI NEWS VIDEO SYSTEM — QUALITY + UPLOAD SAFETY
 # Keeps existing Gemini, Edge-TTS, YouTube OAuth and uploads.
 # =========================================================
 
@@ -49,7 +49,7 @@ SESSION.headers.update({
 # Provider rate-limit protection. Commons is deliberately last.
 COMMONS_COOLDOWN_FILE = BASE / "commons_cooldown.json"
 COMMONS_COOLDOWN_SECONDS = 15 * 60
-COMMONS_MAX_SEARCHES_PER_RUN = 2
+COMMONS_MAX_SEARCHES_PER_RUN = 12
 COMMONS_SEARCH_COUNT = 0
 PROVIDER_TIMEOUT = (15, 45)
 MAX_DOWNLOAD_MB = 100
@@ -365,8 +365,8 @@ def find_commons_media(search_term, index):
     try:
         params = {
             "action": "query", "format": "json", "generator": "search",
-            "gsrsearch": f"{search_term} filemime:video OR filemime:image",
-            "gsrnamespace": 6, "gsrlimit": 10, "prop": "imageinfo",
+            "gsrsearch": str(search_term),
+            "gsrnamespace": 6, "gsrlimit": 18, "prop": "imageinfo",
             "iiprop": "url|extmetadata|mediatype"
         }
         response = safe_request("GET", WIKIMEDIA_API, params=params, timeout=35)
@@ -584,7 +584,7 @@ def find_archive_media(search_term, index):
 
 
 def collect_scene_videos(scenes, fallback_topic):
-    """One focused query per scene; don't fan out 3 queries x 6 providers."""
+    """Search several free/open providers with focused scene and story queries."""
     items, credits = [], []
     providers = []
     if os.getenv("PEXELS_API_KEY", "").strip():
@@ -592,33 +592,42 @@ def collect_scene_videos(scenes, fallback_topic):
     if os.getenv("PIXABAY_API_KEY", "").strip():
         providers.append(("Pixabay", find_pixabay_media))
     providers.extend([
-        ("Internet Archive", find_archive_media),
         ("Openverse", find_openverse_image),
+        ("Internet Archive", find_archive_media),
     ])
-    # NASA is not a general news footage source; only search it for space/science stories.
     topic_text = str(fallback_topic).lower()
     if any(word in topic_text for word in ("space", "nasa", "moon", "mars", "planet", "satellite", "अंतरिक्ष", "चंद्र", "मंगल")):
         providers.append(("NASA", find_nasa_media))
     providers.append(("Wikimedia Commons", find_commons_media))
 
     for i, scene in enumerate(scenes):
-        term = str(scene.get("visual_search", "")).strip()
         caption = str(scene.get("caption", "")).strip()
-        query = term or caption or fallback_topic
+        primary = str(scene.get("visual_search", "")).strip()
+        # Keep queries grounded in the actual scene; avoid searching vague words only.
+        queries = []
+        for q in (primary, caption, fallback_topic):
+            q = re.sub(r"\s+", " ", q).strip(" ,.-")
+            if q and q.lower() not in [x.lower() for x in queries]:
+                queries.append(q[:120])
         item = None
-        for provider_name, search_fn in providers:
-            item = search_fn(query, i)
+        # Two query variants per scene are enough to improve recall without flooding providers.
+        for query in queries[:2]:
+            for provider_name, search_fn in providers:
+                item = search_fn(query, i)
+                if item:
+                    print(f"Scene {i+1}: media found from {provider_name} using '{query}'")
+                    break
             if item:
-                print(f"Scene {i+1}: media found from {provider_name}")
                 break
         items.append(item)
         if item:
             credits.append(item["credit"])
             print(f"Scene {i+1}: {item['kind']} from {item.get('provider', provider_name)} — {item['source_page']}")
         else:
-            print(f"Scene {i+1}: no licensed matching media; use branded topic card for this scene.")
-        # Small delay reduces burst traffic on public endpoints.
-        time.sleep(0.6)
+            print(f"Scene {i+1}: no matching openly licensed media after free-source search; branded info card will be used.")
+        time.sleep(0.4)
+    found = sum(1 for x in items if x)
+    print(f"MEDIA SUMMARY: {found}/{len(items)} scenes have downloaded open-licensed visuals.")
     return items, credits
 
 
@@ -628,27 +637,38 @@ def create_lowerthird(caption, vertical, filename):
     width, height = (1080, 1920) if vertical else (1920, 1080)
     overlay = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     draw = ImageDraw.Draw(overlay, "RGBA")
-    headline_font = get_font(42 if vertical else 32)
-    ticker_font = get_font(25 if vertical else 19)
-    draw.rectangle((0, 0, width, int(height * .095)), fill=(4, 8, 18, 220))
-    draw.rectangle((0, 0, width, max(8, height // 180)), fill=(220, 25, 40, 255))
-    latin = get_latin_font(18 if vertical else 16)
-    draw.text((int(width*.035), int(height*.025)), "TREND DUNIYA", font=latin, fill=(255,255,255,255))
-    draw.rectangle((int(width*.70), int(height*.022), int(width*.96), int(height*.078)), fill=(210,20,35,245))
-    draw.text((int(width*.72), int(height*.03)), "BREAKING NEWS", font=latin, fill=(255,255,255,255))
-    top = int(height * (0.76 if vertical else 0.77))
-    draw.rectangle((0, top, width, int(height*.925)), fill=(3, 7, 17, 228))
-    draw.rectangle((0, top, int(width*.24), top + max(9, height//100)), fill=(225, 35, 48, 255))
-    y = top + int(height*.025)
-    for line in wrap_text(draw, caption, headline_font, int(width*.92))[:2]:
-        draw.text((int(width*.035), y), line, font=headline_font, fill=(255,255,255,255),
-                  stroke_width=1, stroke_fill=(0,0,0,255))
-        y += int(height*.045)
-    draw.rectangle((0, int(height*.925), width, height), fill=(190, 15, 30, 255))
+    latin = get_latin_font(24 if vertical else 30)
+    # Broadcast header
+    header_h = int(height * (0.075 if vertical else 0.105))
+    draw.rectangle((0, 0, width, header_h), fill=(3, 8, 20, 238))
+    draw.rectangle((0, 0, width, max(9, height // 125)), fill=(225, 25, 42, 255))
+    draw.text((int(width*.035), int(header_h*.28)), "TREND DUNIYA", font=latin, fill=(255,255,255,255))
+    pill = (int(width*.70), int(header_h*.20), int(width*.96), int(header_h*.82))
+    draw.rounded_rectangle(pill, radius=12, fill=(205, 18, 36, 250))
+    draw.text((int(width*.72), int(header_h*.32)), "BREAKING NEWS", font=latin, fill=(255,255,255,255))
+    # Main caption band; intentionally wide and high-contrast for phone screens.
+    top = int(height * (0.715 if vertical else 0.735))
+    bottom = int(height * 0.925)
+    draw.rectangle((0, top, width, bottom), fill=(3, 7, 17, 235))
+    draw.rectangle((0, top, int(width*.30), top + max(10, height//95)), fill=(230, 32, 48, 255))
+    font = get_font(54 if vertical else 48)
+    max_text_width = int(width * (0.88 if vertical else 0.70))
+    lines = wrap_text(draw, caption or "मुख्य खबर", font, max_text_width)[:3]
+    line_h = int(font.size * 1.28)
+    block_h = len(lines) * line_h
+    y = top + max(18, (bottom-top-block_h)//2)
+    for line in lines:
+        draw.text((int(width*.035), y), line, font=font, fill=(255,255,255,255),
+                  stroke_width=2, stroke_fill=(0,0,0,255))
+        y += line_h
+    # Scrolling ticker strip
+    ticker_h = height - bottom
+    draw.rectangle((0, bottom, width, height), fill=(190, 15, 30, 255))
     overlay.save(filename)
-    ticker = Image.new("RGBA", (width * 3, height - int(height*.925)), (190, 15, 30, 255))
+    ticker = Image.new("RGBA", (width * 3, ticker_h), (190, 15, 30, 255))
     td = ImageDraw.Draw(ticker)
     ticker_text = "   ताज़ा खबरें  •  सही जानकारी  •  देश-दुनिया की बड़ी खबरें  •  "
+    ticker_font = get_font(27 if vertical else 25)
     for pos in (0, width, width * 2):
         td.text((pos + int(width*.035), int(ticker.height*.12)), ticker_text,
                 font=ticker_font, fill=(255,255,255,255))
@@ -666,8 +686,8 @@ def create_anchor_overlay(vertical, filename):
     if not anchor_path.exists():
         raise RuntimeError("TrendDuniya_anchor.png missing hai. Pink anchor PNG ko repository root me rakhein.")
     source = Image.open(anchor_path).convert("RGB")
-    panel_w = 430 if vertical else 360
-    max_h = 620 if vertical else 520
+    panel_w = 455 if vertical else 500
+    max_h = 760 if vertical else 690
     panel_h = int(panel_w * source.height / source.width)
     if panel_h > max_h:
         panel_h = max_h
@@ -727,7 +747,7 @@ def _normalize_video_clip(source, duration, output, vertical, caption):
         f"[0:v]scale={size}:force_original_aspect_ratio=increase,crop={size},fps=30[base];"
         "[base][1:v]overlay=0:0[tmp];"
         "[3:v]scale=w='iw*(1+0.010*sin(t*1.15))':h='ih*(1+0.010*sin(t*1.15))':eval=frame[anchor_move];"
-        + ("[tmp][anchor_move]overlay=x='W-w-22+5*sin(t*0.75)':y='H*0.39+5*sin(t*0.95)'[anchored];" if vertical else "[tmp][anchor_move]overlay=x='W-w-34+6*sin(t*0.75)':y='H-h-190+5*sin(t*0.95)'[anchored];")
+        + ("[tmp][anchor_move]overlay=x='W-w-22+5*sin(t*0.75)':y='H*0.39+5*sin(t*0.95)'[anchored];" if vertical else "[tmp][anchor_move]overlay=x='W-w-48+6*sin(t*0.75)':y='H-h-92+5*sin(t*0.95)'[anchored];")
         + "[anchored][2:v]overlay=x='W-mod(t*150\\,W+overlay_w)':y=H-h,format=yuv420p[v]",
         "-map", "[v]", "-an", "-c:v", "libx264", "-preset", "faster", "-crf", "21", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(output)
     ])
@@ -747,7 +767,7 @@ def _normalize_photo_clip(source, duration, output, vertical, caption):
         f"[0:v]scale={size}:force_original_aspect_ratio=increase,crop={size},setsar=1[base];"
         "[base][1:v]overlay=0:0[tmp];"
         "[3:v]scale=w='iw*(1+0.010*sin(t*1.15))':h='ih*(1+0.010*sin(t*1.15))':eval=frame[anchor_move];"
-        + ("[tmp][anchor_move]overlay=x='W-w-22+5*sin(t*0.75)':y='H*0.39+5*sin(t*0.95)'[anchored];" if vertical else "[tmp][anchor_move]overlay=x='W-w-34+6*sin(t*0.75)':y='H-h-190+5*sin(t*0.95)'[anchored];")
+        + ("[tmp][anchor_move]overlay=x='W-w-22+5*sin(t*0.75)':y='H*0.39+5*sin(t*0.95)'[anchored];" if vertical else "[tmp][anchor_move]overlay=x='W-w-48+6*sin(t*0.75)':y='H-h-92+5*sin(t*0.95)'[anchored];")
         + "[anchored][2:v]overlay=x='W-mod(t*150\\,W+overlay_w)':y=H-h,format=yuv420p[v]",
         "-map", "[v]", "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "24",
         "-r", "30", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(output)
@@ -826,7 +846,7 @@ def render_animated_video(narration, scenes, video_infos, audio_file, output_fil
         maps = ["-map", "0:v:0", "-map", "[voice]"]
     run_command(inputs + ["-filter_complex", filtergraph] + maps + [
         "-t", f"{total_audio:.3f}", "-c:v", "libx264", "-preset", "faster",
-        "-crf", "21", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
+        "-crf", "19", "-r", "30", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
         "-movflags", "+faststart", str(output_file)
     ])
     if not output_file.exists() or output_file.stat().st_size < 10000:
@@ -986,7 +1006,7 @@ def main():
     thumbnail = BASE / f"thumbnail_{today}.jpg"
     make_thumbnail(scripts["long"]["title"], thumbnail)
 
-    upload_enabled = os.getenv("UPLOAD_ENABLED", "true").strip().lower() in ("1", "true", "yes", "on")
+    upload_enabled = os.getenv("UPLOAD_ENABLED", "false").strip().lower() in ("1", "true", "yes", "on")
     if not upload_enabled:
         print("UPLOAD_ENABLED=false: videos rendered; YouTube upload intentionally skipped.")
         print("Short file:", short_video)
@@ -995,29 +1015,42 @@ def main():
 
     print("5. Connecting YouTube...")
     youtube = youtube_login()
-    print("6. Uploading Short...")
-    short_id = upload_video(
-        youtube, short_video, scripts["short"]["title"], short_description,
-        scripts["short"].get("tags", []), True
-    )
-    print("7. Uploading Long...")
-    long_id = upload_video(
-        youtube, long_video, scripts["long"]["title"], long_description,
-        scripts["long"].get("tags", []), False
-    )
-    print("8. Uploading thumbnail...")
+    target = os.getenv("UPLOAD_TARGET", "short").strip().lower()
+    if target not in ("short", "long"):
+        raise RuntimeError("UPLOAD_TARGET sirf 'short' ya 'long' ho sakta hai. Ek run mein ek hi upload allowed hai.")
     try:
-        youtube.thumbnails().set(
-            videoId=long_id,
-            media_body=MediaFileUpload(str(thumbnail), mimetype="image/jpeg")
-        ).execute()
-        print("Thumbnail uploaded.")
+        if target == "short":
+            print("6. Uploading Short (one upload maximum this run)...")
+            video_id = upload_video(
+                youtube, short_video, scripts["short"]["title"], short_description,
+                scripts["short"].get("tags", []), True
+            )
+        else:
+            print("6. Uploading Long (one upload maximum this run)...")
+            video_id = upload_video(
+                youtube, long_video, scripts["long"]["title"], long_description,
+                scripts["long"].get("tags", []), False
+            )
     except Exception as exc:
-        print("Thumbnail upload warning:", str(exc))
-
+        message = str(exc)
+        if "uploadLimitExceeded" in message or "exceeded the number of videos" in message:
+            print("YOUTUBE DAILY UPLOAD LIMIT REACHED. No second upload will be attempted.")
+            print("Both rendered files are safe in output/: ", short_video, long_video)
+            print("Wait at least 24 hours and check YouTube Studio before enabling uploads again.")
+            return
+        raise
+    print("Uploaded successfully:", "https://www.youtube.com/watch?v=" + video_id)
+    if target == "long":
+        print("7. Uploading thumbnail...")
+        try:
+            youtube.thumbnails().set(
+                videoId=video_id,
+                media_body=MediaFileUpload(str(thumbnail), mimetype="image/jpeg")
+            ).execute()
+            print("Thumbnail uploaded.")
+        except Exception as exc:
+            print("Thumbnail upload warning:", str(exc))
     print("\n========== PROCESS COMPLETE ==========")
-    print("Short: https://www.youtube.com/watch?v=" + short_id)
-    print("Long: https://www.youtube.com/watch?v=" + long_id)
 
 
 if __name__ == "__main__":
