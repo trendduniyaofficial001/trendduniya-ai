@@ -1006,7 +1006,7 @@ def main():
     thumbnail = BASE / f"thumbnail_{today}.jpg"
     make_thumbnail(scripts["long"]["title"], thumbnail)
 
-    upload_enabled = os.getenv("UPLOAD_ENABLED", "false").strip().lower() in ("1", "true", "yes", "on")
+    upload_enabled = os.getenv("UPLOAD_ENABLED", "true").strip().lower() in ("1", "true", "yes", "on")
     if not upload_enabled:
         print("UPLOAD_ENABLED=false: videos rendered; YouTube upload intentionally skipped.")
         print("Short file:", short_video)
